@@ -1,0 +1,342 @@
+﻿package io.github.xeno_hf.rex.ui
+import androidx.compose.foundation.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.*
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.ui.graphics.*
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.*
+import io.github.xeno_hf.rex.Tuning
+import kotlinx.coroutines.*
+import rx.session.Recorder
+import xb.tune.*
+import kotlin.math.*
+
+@Composable
+internal fun AiSmartAutoTuneScreen(work: Tuning.Work) {
+    val repo = LocalRepo.current; val scope = rememberCoroutineScope(); val isVi = Strings.lang == Strings.Lang.VI; val isLight = RxColors.bg.luminance() > 0.5f
+    var running by remember { mutableStateOf(false) }; var reviewMode by remember { mutableStateOf(false) }; var sessionStartTime by remember { mutableStateOf(0L) }; var elapsedTime by remember { mutableStateOf(0L) }
+    var useGpr by remember { mutableStateOf(true) }; var afrMapIdx by remember { mutableStateOf(0) }; var gearIdx by remember { mutableStateOf(0) }
+    var o2DelayMs by remember { mutableStateOf(90f) }; var sigmaRpm by remember { mutableStateOf(900f) }
+    var statusMsg by remember { mutableStateOf("") }; var openSheet by remember { mutableStateOf<Int?>(null) }; var showDetail by remember { mutableStateOf(false) }; var writeState by remember(openSheet) { mutableStateOf(0) }; var writeSeq by remember { mutableStateOf(0) }; LaunchedEffect(writeState, writeSeq) { if (writeState == 1) { delay(2000L); writeState = 0 } }; var atRunning by remember { mutableStateOf(false) }; var atPulse by remember { mutableStateOf(0) }; LaunchedEffect(atPulse) { if (atPulse > 0) { atRunning = true; delay(120L); atRunning = false } }
+
+    LaunchedEffect(running) {
+        if (running) {
+            sessionStartTime = kotlinx.datetime.Clock.System.now().toEpochMilliseconds() - elapsedTime
+            while (running) {
+                elapsedTime = kotlinx.datetime.Clock.System.now().toEpochMilliseconds() - sessionStartTime
+                delay(200L)
+            }
+        }
+    }
+    var okO2 by remember { mutableStateOf(false) }; var okTemp by remember { mutableStateOf(false) }; var okRpm by remember { mutableStateOf(false) }; var okTps by remember { mutableStateOf(false) }; var okSteady by remember { mutableStateOf(false) }
+    var monKeys by remember { mutableStateOf((repo.platform.kv.getString("ai_at_mon", null)?.split(",")?.takeIf { it.size == 7 }?.map { if (it == "TPS") "TPS_Percent" else it }) ?: listOf("RPM", "TPS_Percent", "WBO2", "AFR_Target", "T_Eng", "SA", "GearNum")) }; var pickMonSlot by remember { mutableStateOf<Int?>(null) }
+
+    val tune = work.tune
+    val sheetConfigs = listOf(
+        Triple("CalItem_TagAFR", listOf(54), if (isVi) "Bảng AFR mục tiêu (Target AFR)" else "Target AFR Table"),
+        Triple("CalItem_FuelAdj", listOf(4), if (isVi) "Bảng xăng chính (Main Fuel %)" else "Main Fuel Table (%)"),
+        Triple("CalItem_FuelAcc", listOf(21), if (isVi) "Bù xăng tăng tốc (Accel Enrich %)" else "Accel Enrichment (%)"),
+        Triple("CalItem_Spark", listOf(74), if (isVi) "Góc lửa an toàn (Spark Angle °)" else "Safe Spark Angle (°)"),
+        Triple("CalItem_TempComp", listOf(41), if (isVi) "Bù xăng nhiệt độ (Temp Comp %)" else "Temp Compensation (%)"), Triple("CalItem_APFuel", listOf(1), if (isVi) "Bảng xăng AP / MAP" else "AP / MAP Fuel Table"), Triple("CalItem_GearFuel_${gearIdx + 1}", listOf(926 + gearIdx), if (isVi) "Bù xăng theo cấp số (Gear ${gearIdx + 1})" else "Gear Fuel Comp (Gear ${gearIdx + 1})")
+    )
+    val activeIdx = openSheet ?: 1
+    val (curKey, curCands, curLabel) = sheetConfigs[activeIdx]
+    val tableId = remember(tune, activeIdx, gearIdx) { resolveRealTableId(tune, curKey, curCands) }
+    val rev by repo.tuning.revision.collectAsState(); val def = remember(tune, tableId) { tune.definition(tableId) }; val rows = remember(tune, tableId, rev) { tune.rows(tableId) }
+    val nx = remember(def, rows) { if (def != null && rows != null) minOf(tune.effectiveColumns(def), def.storedColumns, rows.firstOrNull()?.size ?: 0) else 11 }
+    val ny = remember(def, rows) { if (def != null && rows != null) minOf(tune.effectiveRows(def), def.storedRows, rows.size) else 14 }
+    val ax = remember(tune, def) { def?.let { (tune.axisX(it) as? AxisLookup.Found)?.axis } }; val ay = remember(tune, def) { def?.let { (tune.axisY(it) as? AxisLookup.Found)?.axis } }
+    val xVals = remember(nx, ax) { ax?.values?.copyOf(nx) ?: FloatArray(nx) { it * 10f } }; val yVals = remember(ny, ay) { ay?.values?.copyOf(ny) ?: FloatArray(ny) { 1000f + it * 500f } }
+    val xIsRpm = remember(ax, def, xVals) { (ax?.name ?: def?.scaleX ?: "").contains("RPM", true) || (xVals.maxOrNull() ?: 0f) > 500f }
+    var showAfrMap by remember { mutableStateOf(false) }; var selCells by remember { mutableStateOf(setOf<Pair<Int, Int>>()) }; var dragStart by remember { mutableStateOf<Pair<Int, Int>?>(null) }; val hitCounts = remember(nx, ny, activeIdx) { Array(ny) { IntArray(nx) } }; val sumTrim = remember(nx, ny, activeIdx) { Array(ny) { DoubleArray(nx) } }; val sumAfr = remember(nx, ny, activeIdx) { Array(ny) { DoubleArray(nx) } }; val gprTrim = remember(nx, ny, activeIdx) { Array(ny) { DoubleArray(nx) } }
+    var sampleTick by remember { mutableStateOf(0) }; var validSamples by remember(activeIdx) { mutableStateOf(0) }; var rejectedSamples by remember(activeIdx) { mutableStateOf(0) }
+
+    fun disableEcuAutoLoops() {
+        val lockIds = listOfNotNull(14, 60, 1059, xb.link.Learning.proAt(rx.protocol.EcuPlatform.ofNode(work.session.node)))
+        val off = mutableListOf<Int>()
+        for (id in lockIds) {
+            val d = work.tune.definition(id); val r = work.tune.rows(id)
+            if (d != null && r != null && r.isNotEmpty() && r[0].isNotEmpty() && r[0][0] != 0L) {
+                runCatching { work.tune.setValues(id, mapOf(Cell(0, 0) to 0.0)); repo.tuning.edited(id); scope.launch { runCatching { repo.tuning.writeTable(id) } }; off.add(id) }
+            }
+        }
+        statusMsg = if (off.isNotEmpty()) (if (isVi) "🔒 Khóa chéo: Đã tắt vòng kín ECU (#${off.joinToString(", #")})" else "🔒 Interlock: Disabled ECU loops (#${off.joinToString(", #")})") else (if (isVi) "🔒 Khóa chéo an toàn: Auto-Tune & O2 CL gốc đang tắt" else "🔒 Interlock OK: Stock Auto-Tune & O2 CL are OFF")
+    }
+    fun recomputeGpr() {
+        scope.launch(Dispatchers.Default) {
+            val lim = if (activeIdx == 0) 1.2 else 12.0; val step = if (activeIdx == 0) 10.0 else 2.0
+            val rArr = if (xIsRpm) xVals else yVals; val tArr = if (xIsRpm) yVals else xVals
+            val rpmSpan = ((rArr.maxOrNull() ?: 10000f) - (rArr.minOrNull() ?: 1000f)).coerceAtLeast(1000f)
+            val tpsSpan = ((tArr.maxOrNull() ?: 100f) - (tArr.minOrNull() ?: 0f)).coerceAtLeast(10f)
+            val sR2 = 2.0 * (rpmSpan / max(nx.toFloat(), 1f) * 1.5).pow(2.0)
+            val sT2 = 2.0 * (tpsSpan / max(ny.toFloat(), 1f) * 1.5).pow(2.0)
+            val nodes = mutableListOf<Triple<Float, Float, Double>>()
+            
+                                    for (y in 0 until ny) for (x in 0 until nx) if (hitCounts[y][x] >= 2) nodes.add(Triple(if (xIsRpm) xVals[x] else yVals[y], if (xIsRpm) yVals[y] else xVals[x], (sumTrim[y][x] / hitCounts[y][x]).coerceIn(-lim, lim)))
+            val newTrim = Array(ny) { DoubleArray(nx) }
+            
+                                    for (y in 0 until ny) for (x in 0 until nx) {
+                if (!useGpr || nodes.isEmpty() || ny == 1) newTrim[y][x] = if (hitCounts[y][x] >= 2) round((sumTrim[y][x] / hitCounts[y][x]).coerceIn(-lim, lim) * step) / step else 0.0
+                else {
+                    val r0 = if (xIsRpm) xVals[x] else yVals[y]; val t0 = if (xIsRpm) yVals[y] else xVals[x]; var wSum = 0.0; var vSum = 0.0
+                    for ((ri, ti, vi) in nodes) { val k = exp(-((r0 - ri) * (r0 - ri)) / sR2 - ((t0 - ti) * (t0 - ti)) / sT2); if (k > 0.02) { wSum += k; vSum += k * vi } }
+                    newTrim[y][x] = if (wSum > 0.05) round((vSum / wSum).coerceIn(-lim, lim) * step) / step else 0.0
+                }
+            }
+            withContext(Dispatchers.Main) { 
+                                    for (y in 0 until ny) for (x in 0 until nx) gprTrim[y][x] = newTrim[y][x]; sampleTick++ }
+        }
+    }
+
+    LaunchedEffect(running, activeIdx) {
+        while (running) {
+            delay(80L); val snap = repo.history.snapshot(); val layout = repo.live.value?.layout
+            if (layout != null && snap.size >= 3) {
+                fun idOf(vararg ks: String, excludeTarget: Boolean = false): Int? =
+                    layout.entryDefs.firstOrNull { d -> !d.isBitContainer && (!excludeTarget || !d.name.contains("Target", true)) && ks.any { k -> d.name.equals(k, true) } }?.absid
+                        ?: layout.entryDefs.firstOrNull { d -> !d.isBitContainer && (!excludeTarget || !d.name.contains("Target", true)) && ks.any { k -> d.name.contains(k, true) } }?.absid
+                val idRpm = idOf("RPM"); val idTps = idOf("TPS_Percent", "TPS"); val idAfr = idOf("WBO2", "AFR_WBO2", "AFR", excludeTarget = true); val idTgt = idOf("AFR_Target", "TargetAFR"); val idTemp = idOf("T_Eng", "Temp"); val idMap = idOf("MAP", "P_Man", "AP"); val idGear = idOf("GearNum", "Gear")
+                if (idRpm != null && idTps != null && idAfr != null) {
+                    val last = snap.last(); val rpmNow = layout.physical(idRpm, last.second) ?: 0.0
+                    val dynDelay = when { rpmNow < 2000.0 -> 180L; rpmNow > 10000.0 -> 45L; else -> 180L - ((rpmNow - 2000.0) / 8000.0 * 135L).toLong() }
+                    val af = snap.minByOrNull { abs(it.first - (last.first - dynDelay * 1_000_000L)) } ?: last
+                    val prevF = snap.getOrElse((snap.size - 3).coerceAtLeast(0)) { af }
+                    val rpm = layout.physical(idRpm, af.second) ?: 0.0; val tps = layout.physical(idTps, af.second) ?: 0.0; val dTps = tps - (layout.physical(idTps, prevF.second) ?: tps)
+                    val afr = layout.physical(idAfr, last.second) ?: 0.0; val temp = idTemp?.let { layout.physical(it, last.second) } ?: 85.0; val mapVal = idMap?.let { layout.physical(it, af.second) } ?: 0.0; val gearVal = idGear?.let { layout.physical(it, af.second) }?.roundToInt() ?: 0
+                    val tgt = idTgt?.let { layout.physical(it, af.second) }?.takeIf { it in 10.0..16.5 } ?: (if (tps >= 65.0) 12.6 else if (tps >= 25.0) 13.0 else 13.6)
+                    okO2 = afr in 10.0..17.5; okTemp = if (activeIdx == 4) (temp in 25.0..71.9) else (temp >= 72.0); okRpm = rpm >= (if (activeIdx == 6) 3000.0 else if (activeIdx == 3) 2500.0 else if (activeIdx == 2) 1500.0 else 1300.0)
+                    okTps = if (activeIdx == 2) (dTps > 4.5) else if (activeIdx == 3) (tps >= 20.0) else if (activeIdx == 5) (mapVal > 10.0) else if (activeIdx == 6) (gearVal == gearIdx + 1 && tps >= 3.0) else (tps >= 3.0); okSteady = if (activeIdx == 2) (dTps > 4.5) else (abs(dTps) <= 4.5)
+                    val deltaVal: Double? = when (activeIdx) {
+                        0 -> if (okO2 && okTemp && okRpm && okTps && okSteady) ((afr - tgt) * 0.4).coerceIn(-1.2, 1.2) else null
+                        1 -> if (okO2 && okTemp && okRpm && okTps && okSteady) (((afr / tgt) - 1.0) * 100.0).coerceIn(-15.0, 15.0) else null
+                        2 -> if (okO2 && okTemp && okRpm && dTps > 4.5 && afr > tgt + 0.3) (((afr / tgt) - 1.0) * 80.0).coerceIn(1.0, 15.0) else null
+                        3 -> if (okO2 && okRpm && okTps && (temp > 105.0 || (tps > 70.0 && afr > 13.6))) -1.5 else null
+                        4 -> if (okO2 && okTemp && okRpm && okTps && okSteady) (((afr / tgt) - 1.0) * 100.0).coerceIn(-12.0, 15.0) else null; 5, 6 -> if (okO2 && okTemp && okRpm && okTps && okSteady) (((afr / tgt) - 1.0) * 100.0).coerceIn(-15.0, 15.0) else null
+                        else -> null
+                    }
+                    if (deltaVal != null) {
+                        val loadVal = if (activeIdx == 5) mapVal else tps; val xIn = if (activeIdx == 4) temp else if (xIsRpm) rpm else loadVal
+                        val xi = (0 until nx).minByOrNull { abs(xVals[it] - xIn) } ?: 0
+                        val yi = if (ny <= 1) 0 else ((0 until ny).minByOrNull { abs(yVals[it] - (if (xIsRpm) loadVal else rpm)) } ?: 0)
+                        atPulse++; hitCounts[yi][xi]++; sumTrim[yi][xi] += deltaVal; sumAfr[yi][xi] += afr; validSamples++; recomputeGpr()
+                    } else { atRunning = false; rejectedSamples++ }
+                }
+            }
+        }
+    }
+    var interceptBackSheet by remember { mutableStateOf<Int?>(null) }
+    if (openSheet != null) {
+        Column(Modifier.fillMaxSize().background(RxColors.bg).padding(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Button(onClick = { if (running || reviewMode) interceptBackSheet = openSheet else openSheet = null }, colors = ButtonDefaults.buttonColors(containerColor = RxColors.brand, contentColor = Color.White), contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp), modifier = Modifier.height(34.dp)) { Text(if (isVi) "‹ Quay lại" else "‹ Back", fontSize = 12.sp, fontWeight = FontWeight.ExtraBold) }
+                Text(curLabel, fontSize = 14.sp, fontWeight = FontWeight.Bold, color = RxColors.brandInk, maxLines = 1, modifier = Modifier.weight(1f)); if (activeIdx == 6) Row(horizontalArrangement = Arrangement.spacedBy(3.dp)) { (0..5).forEach { g -> FilterChip(selected = gearIdx == g, onClick = { if (!running && !reviewMode) gearIdx = g }, label = { Text("G${g + 1}", fontSize = 10.sp, fontWeight = FontWeight.Bold) }, modifier = Modifier.height(28.dp)) } }
+                if (writeState != 0) Surface(color = if (writeState == 1) Color(0xFF16A34A) else Color(0xFFF87171), shape = CircleShape, modifier = Modifier.size(22.dp)) { Box(contentAlignment = Alignment.Center) { Text(if (writeState == 1) "✓" else "✕", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.ExtraBold) } }
+            }
+            interceptBackSheet?.let { AlertDialog(onDismissRequest = { interceptBackSheet = null }, containerColor = RxColors.card, title = { Text(if (isVi) "Đang chạy Auto-Tune" else "Auto-Tune Active", fontWeight = FontWeight.Bold) }, text = { Text(if (isVi) "Bạn đang Tune bảng $curLabel, hãy Dừng hoặc Lưu lại trước khi quay lại." else "You are tuning $curLabel. Please Stop or Apply before leaving.") }, confirmButton = { TextButton(onClick = { interceptBackSheet = null }) { Text(if (isVi) "Đã hiểu" else "Got it") } }) }
+            val liveSnap = repo.live.collectAsState().value
+            val liveLay = liveSnap?.layout
+            fun livePhys(vararg ks: String): Double? {
+                val defs = liveLay?.entryDefs?.filter { !it.isBitContainer } ?: return null
+                val d = ks.firstNotNullOfOrNull { k -> defs.firstOrNull { it.name.equals(k, true) } }
+                    ?: ks.firstNotNullOfOrNull { k -> defs.firstOrNull { it.name.contains(k, true) } }
+                    ?: return null
+                return liveLay.physical(d.absid, liveSnap.raw)
+            }
+            val curLiveRpm = livePhys("RPM") ?: 0.0
+            val curLiveTps = livePhys("TPS_Percent", "TPS") ?: 0.0
+            val curLiveAp = livePhys("MAP", "P_Man", "AP") ?: 0.0
+            val liveXi = if (liveSnap == null) -1 else ((0 until nx).minByOrNull { abs(xVals[it] - (if (activeIdx == 4) (livePhys("T_Eng", "Temp") ?: 85.0) else if (xIsRpm) curLiveRpm else (if (activeIdx == 5) curLiveAp else curLiveTps))) } ?: -1)
+            val liveYi = if (liveSnap == null || ny <= 1) (if (liveSnap != null && ny == 1) 0 else -1) else ((0 until ny).minByOrNull { abs(yVals[it] - (if (xIsRpm) (if (activeIdx == 5) curLiveAp else curLiveTps) else curLiveRpm)) } ?: -1)
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                monKeys.forEachIndexed { mIdx, keyName ->
+                    val lay = liveSnap?.layout; val defCh = lay?.entryDefs?.firstOrNull { !it.isBitContainer && (it.name.equals(keyName, true) || it.name.contains(keyName, true)) }
+                    val rawVal = if (keyName.equals("AFR_Target", true) && liveSnap != null) {
+                        val tTid = resolveRealTableId(tune, if (afrMapIdx == 0) "CalItem_TagAFR" else if (afrMapIdx == 1) "CalItem_TagAFR_M2" else "CalItem_TagAFR_M3", if (afrMapIdx == 0) listOf(54) else if (afrMapIdx == 1) listOf(966) else listOf(933))
+                        val tDef = tune.definition(tTid); val tRows = tune.rows(tTid)
+                        if (tDef != null && tRows != null && tRows.isNotEmpty()) {
+                            val tNx = minOf(tune.effectiveColumns(tDef), tDef.storedColumns, tRows[0].size); val tNy = minOf(tune.effectiveRows(tDef), tDef.storedRows, tRows.size)
+                            val tAx = (tune.axisX(tDef) as? AxisLookup.Found)?.axis?.values?.copyOf(tNx) ?: xVals; val tAy = (tune.axisY(tDef) as? AxisLookup.Found)?.axis?.values?.copyOf(tNy) ?: yVals
+                            val tXisRpm = ((tune.axisX(tDef) as? AxisLookup.Found)?.axis?.name ?: tDef.scaleX).contains("RPM", true) || (tAx.maxOrNull() ?: 0f) > 500f
+                            val cx = (0 until tNx).minByOrNull { abs(tAx[it] - (if (tXisRpm) curLiveRpm else curLiveTps)) } ?: 0
+                            val cy = if (tNy <= 1) 0 else ((0 until tNy).minByOrNull { abs(tAy[it] - (if (tXisRpm) curLiveTps else curLiveRpm)) } ?: 0)
+                            Convert.rawToPhysical(tDef, tRows[cy][cx])
+                        } else if (defCh != null && lay != null) lay.physical(defCh.absid, liveSnap.raw) else null
+                    } else if (defCh != null && lay != null) lay.physical(defCh.absid, liveSnap.raw) else null
+                    val dispLbl = when { keyName.equals("WBO2", true) -> "AFR"; keyName.equals("AFR_Target", true) -> "TARGET"; keyName.equals("GearNum", true) -> "GEAR"; keyName.equals("TPS_Percent", true) -> "TPS"; else -> keyName.uppercase() }
+                    val dispVal = if (rawVal == null) "—" else Recorder.fmt(rawVal, if (keyName.contains("AFR", true) || keyName.contains("WBO2", true)) 2 else if (keyName.contains("TPS", true) || keyName.equals("SA", true)) 1 else 0)
+                    val valColor = when { rawVal == null -> RxColors.muted; (keyName.contains("TPS", true) && rawVal > 80.0) || (keyName.contains("RPM", true) && !keyName.contains("IDLE", true) && rawVal > 7000.0) || ((keyName.contains("WBO2", true) || keyName.equals("AFR", true)) && rawVal > 14.0) || ((keyName.contains("T_ENG", true) || keyName.contains("TEMP", true)) && rawVal > 80.0) || ((keyName.equals("SA", true) || keyName.contains("SPARK", true)) && rawVal > 30.0) -> Color(0xFFF87171); (keyName.contains("WBO2", true) || keyName.equals("AFR", true)) && rawVal < 11.0 -> Color(0xFF16A34A); else -> RxColors.text }
+                    Column(Modifier.weight(1f).clip(RoundedCornerShape(8.dp)).background(RxColors.card).border(0.8.dp, RxColors.line.copy(alpha = 0.7f), RoundedCornerShape(8.dp)).clickable { pickMonSlot = mIdx }.padding(vertical = 5.dp, horizontal = 2.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text(dispLbl, fontSize = 8.5.sp, fontWeight = FontWeight.Bold, letterSpacing = 0.4.sp, color = RxColors.text, maxLines = 1); Text(dispVal, fontSize = 13.5.sp, fontWeight = FontWeight.ExtraBold, color = valColor, maxLines = 1)
+                    }
+                }
+            }
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                val chipColors = FilterChipDefaults.filterChipColors(containerColor = RxColors.card, labelColor = RxColors.text, selectedContainerColor = RxColors.brand, selectedLabelColor = Color.White)
+                FilterChip(selected = !showAfrMap, onClick = { showAfrMap = false }, colors = chipColors, label = { Text(if (isVi) "Bản đồ Xăng" else "Fuel Map", fontSize = 11.sp, fontWeight = FontWeight.Bold) }, modifier = Modifier.height(32.dp))
+                FilterChip(selected = showAfrMap, onClick = { showAfrMap = true }, colors = chipColors, label = { Text(if (isVi) "Nhiệt AFR" else "AFR Map", fontSize = 11.sp, fontWeight = FontWeight.Bold) }, modifier = Modifier.height(32.dp))
+                FilterChip(selected = useGpr, onClick = { useGpr = !useGpr; recomputeGpr() }, colors = chipColors, label = { Text("Smooth", fontSize = 11.sp, fontWeight = FontWeight.Bold) }, modifier = Modifier.height(32.dp))
+                Spacer(Modifier.weight(1f))
+                OutlinedButton(onClick = { for (y in 0 until ny) for (x in 0 until nx) { hitCounts[y][x] = 0; sumTrim[y][x] = 0.0; sumAfr[y][x] = 0.0; gprTrim[y][x] = 0.0 }; validSamples = 0; rejectedSamples = 0; atRunning = false; reviewMode = false; sampleTick++ }, contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp), modifier = Modifier.height(32.dp)) { Text(if (isVi) "Xóa mẫu" else "Reset", fontSize = 10.5.sp, fontWeight = FontWeight.Bold, color = RxColors.danger) }; if (!running && !reviewMode) FilledTonalButton(onClick = { 
+                                    for (y in 0 until ny) for (x in 0 until nx) { hitCounts[y][x] = 0; sumTrim[y][x] = 0.0; sumAfr[y][x] = 0.0; gprTrim[y][x] = 0.0 }; validSamples = 0; rejectedSamples = 0; atRunning = false; sampleTick++; elapsedTime = 0L; disableEcuAutoLoops(); running = true }, colors = ButtonDefaults.filledTonalButtonColors(containerColor = Color(0xFF16A34A), contentColor = Color.White), contentPadding = PaddingValues(horizontal = 10.dp), modifier = Modifier.height(32.dp)) { Text(if (isVi) "▶ Bắt đầu" else "▶ Start", fontSize = 11.sp, fontWeight = FontWeight.Bold) }
+                else if (running) { val sec = (elapsedTime / 1000) % 60; val min = (elapsedTime / 1000) / 60; FilledTonalButton(onClick = { running = false; reviewMode = true }, colors = ButtonDefaults.filledTonalButtonColors(containerColor = Color(0xFFF97316), contentColor = Color.White), contentPadding = PaddingValues(horizontal = 10.dp), modifier = Modifier.height(32.dp)) { Text("⏱ ${min.toString().padStart(2, '0')}:${sec.toString().padStart(2, '0')} ✕", fontSize = 11.sp, fontWeight = FontWeight.Bold) } }
+            }
+            if (def != null && rows != null) {
+                var lockScroll by remember { mutableStateOf(false) }
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(if (isVi) "Chuẩn: $validSamples | Bỏ: $rejectedSamples" else "Valid: $validSamples | Drop: $rejectedSamples", fontSize = 10.5.sp, fontWeight = FontWeight.Bold, color = RxColors.brandInk)
+                    Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                        val isBlink = running && atRunning
+                        listOf("AT Running" to isBlink, "RPM" to (running && okRpm), "TPS" to (running && okTps), "T_Eng" to (running && okTemp), "Steady" to (running && okSteady)).forEach { (lbl, ok) ->
+                            val col = if (!running) RxColors.muted else if (ok) Color(0xFF16A34A) else Color(0xFFF87171)
+                            Row(Modifier.weight(1f).background(col.copy(alpha = 0.12f), RoundedCornerShape(7.dp)).border(1.dp, col.copy(alpha = 0.55f), RoundedCornerShape(7.dp)).padding(horizontal = 4.dp, vertical = 3.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.Center) {
+                                Box(Modifier.size(6.dp).background(col, CircleShape)); Spacer(Modifier.width(3.dp)); Text(lbl, fontSize = 8.5.sp, fontWeight = FontWeight.Bold, color = col, maxLines = 1)
+                            }
+                        }
+                    }
+                }
+                Box(Modifier.fillMaxWidth().weight(1f).background(RxColors.card, RoundedCornerShape(10.dp)).border(1.dp, RxColors.line, RoundedCornerShape(10.dp)).padding(6.dp)) {
+                    val dens = androidx.compose.ui.platform.LocalDensity.current; val cwPx = with(dens) { 54.dp.toPx() }; val chPx = with(dens) { 28.dp.toPx() }; val hScroll = rememberScrollState(); val vScroll = rememberScrollState()
+                    Column(Modifier.fillMaxSize()) {
+                        Row(Modifier.horizontalScroll(hScroll, enabled = !lockScroll)) { Box(Modifier.size(54.dp, 28.dp).background(RxColors.brand.copy(0.18f)).border(0.5.dp, RxColors.line), contentAlignment = Alignment.Center) { Text(if (xIsRpm) "TPS\\RPM" else "RPM\\TPS", fontSize = 9.sp, fontWeight = FontWeight.Bold) }; for (x in 0 until nx) Box(Modifier.size(54.dp, 28.dp).background(RxColors.brand.copy(0.18f)).border(0.5.dp, RxColors.line).pointerInput(Unit) { detectDragGestures { _, d -> scope.launch { hScroll.scrollTo((hScroll.value - d.x).toInt()) } } }, contentAlignment = Alignment.Center) { Text(Recorder.fmt(xVals[x].toDouble(), 0), fontSize = 9.5.sp, fontWeight = FontWeight.Bold) } }
+                        Row(Modifier.weight(1f)) {
+                            Column(Modifier.verticalScroll(vScroll, enabled = !lockScroll)) { 
+                                    for (y in 0 until ny) Box(Modifier.size(54.dp, 28.dp).background(RxColors.brand.copy(0.18f)).border(0.5.dp, RxColors.line).pointerInput(Unit) { detectDragGestures { _, d -> scope.launch { vScroll.scrollTo((vScroll.value - d.y).toInt()) } } }, contentAlignment = Alignment.Center) { Text(Recorder.fmt(yVals[y].toDouble(), 0), fontSize = 9.5.sp, fontWeight = FontWeight.Bold) } }
+                            Box(Modifier.weight(1f).verticalScroll(vScroll, enabled = !lockScroll).horizontalScroll(hScroll, enabled = !lockScroll)) {
+
+                                    
+                                Column(Modifier.pointerInput(nx, ny) { detectDragGestures(onDragStart = { off -> val sx = (off.x / cwPx).toInt().coerceIn(0, nx - 1); val sy = (off.y / chPx).toInt().coerceIn(0, ny - 1); dragStart = sy to sx; selCells = setOf(sy to sx) }, onDrag = { chg, _ -> val st = dragStart ?: return@detectDragGestures; val ex = (chg.position.x / cwPx).toInt().coerceIn(0, nx - 1); val ey = (chg.position.y / chPx).toInt().coerceIn(0, ny - 1); val set = mutableSetOf<Pair<Int, Int>>(); for (yy in minOf(st.first, ey)..maxOf(st.first, ey)) { for (xx in minOf(st.second, ex)..maxOf(st.second, ex)) set.add(yy to xx) }; selCells = set } ) }) {
+                                    for (y in 0 until ny) Row {
+                                        for (x in 0 until nx) {
+                                            val tickRead = sampleTick; val b = Convert.rawToPhysical(def, rows[y][x]) + (if (tickRead >= 0 && rev >= 0) 0.0 else 0.0); val minStep = if (activeIdx == 0) 0.1 else 0.5; val d = gprTrim[y][x]; val chg = abs(d) >= minStep; val totalVal = b + d
+                                            val bg = if (showAfrMap) { if (hitCounts[y][x] == 0) RxColors.bg else Color(0xFF16A34A).copy(0.45f) } else if (isLight) { if (activeIdx == 5) { val v = totalVal.toFloat(); when { v <= 150f -> Color(0xFFF8FAFC); v <= 200f -> androidx.compose.ui.graphics.lerp(Color(0xFFF8FAFC), Color(0xFF7DD3FC), ((v - 150f) / 50f).coerceIn(0f, 1f)); v <= 250f -> androidx.compose.ui.graphics.lerp(Color(0xFF7DD3FC), Color(0xFF60A5FA), ((v - 200f) / 50f).coerceIn(0f, 1f)); v <= 300f -> androidx.compose.ui.graphics.lerp(Color(0xFF60A5FA), Color(0xFF4ADE80), ((v - 250f) / 50f).coerceIn(0f, 1f)); v <= 350f -> androidx.compose.ui.graphics.lerp(Color(0xFF4ADE80), Color(0xFF16A34A), ((v - 300f) / 50f).coerceIn(0f, 1f)); v <= 450f -> androidx.compose.ui.graphics.lerp(Color(0xFF16A34A), Color(0xFFFBBF24), ((v - 350f) / 100f).coerceIn(0f, 1f)); else -> androidx.compose.ui.graphics.lerp(Color(0xFFFBBF24), Color(0xFFF87171), ((v - 450f) / 62f).coerceIn(0f, 1f)) } } else if (activeIdx == 3) { when { totalVal <= 5.0 -> Color(0xFFF1F5F9); totalVal <= 10.0 -> Color(0xFFA7F3D0); totalVal <= 30.0 -> Color(0xFF6EE7B7); totalVal <= 35.0 -> Color(0xFFFDE68A); totalVal <= 50.0 -> Color(0xFFFDBA74); else -> Color(0xFFFCA5A5) } } else { when { totalVal <= 30.0 -> Color(0xFFF1F5F9); totalVal <= 50.0 -> Color(0xFFCBD5E1); totalVal <= 80.0 -> Color(0xFF7DD3FC); totalVal <= 100.0 -> Color(0xFFA7F3D0); totalVal <= 150.0 -> Color(0xFF6EE7B7); totalVal <= 180.0 -> Color(0xFFFDE68A); totalVal <= 195.0 -> Color(0xFFFDBA74); else -> Color(0xFFFCA5A5) } } } else { when { d >= minStep -> Color(0xFF16A34A).copy(0.32f); d <= -minStep -> Color(0xFFEA580C).copy(0.32f); else -> RxColors.bg } }
+                                            val isSel = (y to x) in selCells; val isLiveCell = (y == liveYi && x == liveXi); val topEdge = isSel && ((y - 1 to x) !in selCells); val botEdge = isSel && ((y + 1 to x) !in selCells); val leftEdge = isSel && ((y to x - 1) !in selCells); val rightEdge = isSel && ((y to x + 1) !in selCells)
+                                            Box(Modifier.size(54.dp, 28.dp).background(bg).border(0.5.dp, RxColors.line).drawWithContent { drawContent(); if (isLiveCell) { drawRect(Color(0xFFDC2626), style = androidx.compose.ui.graphics.drawscope.Stroke(width = 3.0.dp.toPx())) }; if (isSel) { val sw = 2.6.dp.toPx(); val rc = Color(0xFFB91C1C); if (topEdge) drawLine(rc, Offset(0f, sw / 2f), Offset(size.width, sw / 2f), sw); if (botEdge) drawLine(rc, Offset(0f, size.height - sw / 2f), Offset(size.width, size.height - sw / 2f), sw); if (leftEdge) drawLine(rc, Offset(sw / 2f, 0f), Offset(sw / 2f, size.height), sw); if (rightEdge) drawLine(rc, Offset(size.width - sw / 2f, 0f), Offset(size.width - sw / 2f, size.height), sw) } }.clickable { selCells = setOf(y to x) }, contentAlignment = Alignment.Center) {
+                                                if (showAfrMap) { val hits = hitCounts[y][x]; Text(if (hits > 0) Recorder.fmt(sumAfr[y][x] / hits, 2) else "—", fontSize = 10.sp, fontWeight = FontWeight.Bold, color = if (hits > 0) Color.Black else RxColors.muted, maxLines = 1) }
+                                                else if (reviewMode && chg) Column(horizontalAlignment = Alignment.CenterHorizontally) { Text(Recorder.fmt(b, 1), fontSize = 9.sp, color = RxColors.muted, textDecoration = androidx.compose.ui.text.style.TextDecoration.LineThrough, maxLines = 1); Text(Recorder.fmt(totalVal, 1), fontSize = 10.sp, fontWeight = FontWeight.ExtraBold, color = Color(0xFFF87171), maxLines = 1) }
+                                                else { val txt = if (chg && !reviewMode) "${Recorder.fmt(b, 1)}${if (d > 0) "+" else ""}${Recorder.fmt(d, 1)}" else Recorder.fmt(b, 1); Text(txt, fontSize = if (chg && !reviewMode) 9.5.sp else 11.5.sp, fontWeight = FontWeight.Bold, softWrap = false, color = if (isLight) Color(0xFF111827) else RxColors.text, maxLines = 1) }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            pickMonSlot?.let { slot ->
+                val liveSnap = repo.live.collectAsState().value
+            val liveLay = liveSnap?.layout
+            fun livePhys(vararg ks: String): Double? {
+                val defs = liveLay?.entryDefs?.filter { !it.isBitContainer } ?: return null
+                val d = ks.firstNotNullOfOrNull { k -> defs.firstOrNull { it.name.equals(k, true) } }
+                    ?: ks.firstNotNullOfOrNull { k -> defs.firstOrNull { it.name.contains(k, true) } }
+                    ?: return null
+                return liveLay.physical(d.absid, liveSnap.raw)
+            }
+            val curLiveRpm = livePhys("RPM") ?: 0.0
+            val curLiveTps = livePhys("TPS_Percent", "TPS") ?: 0.0
+            val curLiveAp = livePhys("MAP", "P_Man", "AP") ?: 0.0
+            val liveXi = if (liveSnap == null) -1 else ((0 until nx).minByOrNull { abs(xVals[it] - (if (activeIdx == 4) (livePhys("T_Eng", "Temp") ?: 85.0) else if (xIsRpm) curLiveRpm else (if (activeIdx == 5) curLiveAp else curLiveTps))) } ?: -1)
+            val liveYi = if (liveSnap == null || ny <= 1) (if (liveSnap != null && ny == 1) 0 else -1) else ((0 until ny).minByOrNull { abs(yVals[it] - (if (xIsRpm) (if (activeIdx == 5) curLiveAp else curLiveTps) else curLiveRpm)) } ?: -1)
+                var q by remember { mutableStateOf("") }; var tabAll by remember { mutableStateOf(false) }
+                val coreExact = listOf("RPM", "TPS", "TPS_Percent", "AFR", "WBO2", "Lambda", "AFR_Target", "SA", "Spark", "Inj_PW", "Inj_Duty", "T_Eng", "T_Air", "IAT", "MAP", "P_Atm", "V_Bat", "Speed", "GPS_Speed", "Gear", "GearNum", "Knock", "ISC", "Fuel_Trim", "Closed_Loop", "O2_Volt", "QS", "TCS", "Wheelie")
+                val allNames = (liveSnap?.layout?.entryDefs?.filter { !it.isBitContainer }?.map { it.name } ?: emptyList()).ifEmpty { coreExact }
+                val baseList = if (tabAll) allNames else allNames.filter { n -> coreExact.any { k -> n.equals(k, true) || n.startsWith(k + "_", true) } }.take(38).ifEmpty { coreExact }
+                val shown = baseList.filter { q.isBlank() || it.contains(q, true) }
+                AlertDialog(onDismissRequest = { pickMonSlot = null }, containerColor = RxColors.card, title = { Text(if (isVi) "Chọn thông số Monitor #${slot + 1}" else "Select Monitor #${slot + 1}", fontSize = 15.sp, fontWeight = FontWeight.Bold) }, text = {
+                    Column {
+                        OutlinedTextField(q, { q = it }, singleLine = true, label = { Text(if (isVi) "Tìm kênh" else "Search") }, modifier = Modifier.fillMaxWidth())
+                        Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) { FilterChip(selected = !tabAll, onClick = { tabAll = false }, label = { Text("Basic", fontSize = 11.sp) }); FilterChip(selected = tabAll, onClick = { tabAll = true }, label = { Text("All", fontSize = 11.sp) }) }
+                        LazyColumn(Modifier.height(260.dp)) {
+                            items(shown.chunked(2)) { pair ->
+                                Row(Modifier.fillMaxWidth().padding(vertical = 2.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    pair.forEach { chName -> OutlinedButton(onClick = { val next = monKeys.toMutableList(); next[slot] = chName; monKeys = next; repo.platform.kv.putString("ai_at_mon", next.joinToString(",")); pickMonSlot = null }, modifier = Modifier.weight(1f).height(38.dp), shape = RoundedCornerShape(8.dp), contentPadding = PaddingValues(horizontal = 6.dp)) { Text(chName, fontSize = 11.5.sp, maxLines = 1, modifier = Modifier.weight(1f)) } }
+                                    if (pair.size == 1) Spacer(Modifier.weight(1f))
+                                }
+                            }
+                        }
+                    }
+                }, confirmButton = { TextButton(onClick = { pickMonSlot = null }) { Text(if (isVi) "Đóng" else "Close") } })
+            }
+            if (!showAfrMap && def != null && rows != null) {
+                if (reviewMode) Row(Modifier.fillMaxWidth().background(RxColors.card, RoundedCornerShape(10.dp)).border(1.dp, RxColors.line, RoundedCornerShape(10.dp)).padding(horizontal = 10.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                    OutlinedButton(onClick = { reviewMode = false; 
+                                    for (y in 0 until ny) for (x in 0 until nx) { hitCounts[y][x] = 0; sumTrim[y][x] = 0.0; sumAfr[y][x] = 0.0; gprTrim[y][x] = 0.0 }; validSamples = 0; rejectedSamples = 0; sampleTick++ }, modifier = Modifier.height(34.dp).weight(1f)) { Text(if (isVi) "✕ Hủy bỏ kết quả" else "✕ Discard", color = RxColors.danger, fontSize = 13.sp, fontWeight = FontWeight.Bold) }
+                    Spacer(Modifier.width(8.dp))
+                    Button(onClick = { val directEdits = LinkedHashMap<Cell, Double>(); for (yy in 0 until ny) for (xx in 0 until nx) { val minStep = if (activeIdx == 0) 0.1 else 0.5; val d = gprTrim[yy][xx]; if (abs(d) >= minStep) { directEdits[Cell(yy, xx)] = round((Convert.rawToPhysical(def, rows[yy][xx]) + d) * 100.0) / 100.0; gprTrim[yy][xx] = 0.0 } }; if (directEdits.isNotEmpty()) runCatching { tune.setValues(tableId, directEdits); repo.tuning.edited(tableId); scope.launch { val ok = runCatching { repo.tuning.writeTable(tableId) }.isSuccess && (repo.live.value != null); writeState = if (ok) 1 else -1; writeSeq++ } }; reviewMode = false; 
+                                    for (y in 0 until ny) for (x in 0 until nx) { hitCounts[y][x] = 0; sumTrim[y][x] = 0.0; sumAfr[y][x] = 0.0; gprTrim[y][x] = 0.0 }; validSamples = 0; rejectedSamples = 0; sampleTick++ }, colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF16A34A), contentColor = Color.White), modifier = Modifier.height(34.dp).weight(1f)) { Text(if (isVi) "✓ Áp dụng toàn bộ" else "✓ Apply All", fontSize = 13.sp, fontWeight = FontWeight.Bold) }
+                } else {
+                    var adjStep by remember(activeIdx) { mutableStateOf(if (activeIdx == 0) 0.1 else if (activeIdx == 3) 0.5 else 1.0) }; var pickStep by remember { mutableStateOf(false) }
+                    fun applyDelta(delta: Double) { if (selCells.isEmpty()) return; val directEdits = LinkedHashMap<Cell, Double>(); for ((yy, xx) in selCells) if (yy in 0 until ny && xx in 0 until nx) { val curPhys = Convert.rawToPhysical(def, rows[yy][xx]) + gprTrim[yy][xx]; gprTrim[yy][xx] = 0.0; directEdits[Cell(yy, xx)] = round((curPhys + delta) * 100.0) / 100.0 }; runCatching { tune.setValues(tableId, directEdits); repo.tuning.edited(tableId); scope.launch { val ok = runCatching { repo.tuning.writeTable(tableId) }.isSuccess && (repo.live.value != null); writeState = if (ok) 1 else -1; writeSeq++ } }; sampleTick++ }
+                    Row(Modifier.fillMaxWidth().background(RxColors.card, RoundedCornerShape(10.dp)).border(1.dp, RxColors.line, RoundedCornerShape(10.dp)).padding(horizontal = 10.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.Center) {
+                        FilledTonalButton(enabled = selCells.isNotEmpty(), onClick = { applyDelta(-adjStep) }, contentPadding = PaddingValues(horizontal = 18.dp, vertical = 0.dp), modifier = Modifier.height(34.dp)) { Text("−", fontSize = 18.sp, fontWeight = FontWeight.ExtraBold) }
+                        OutlinedButton(onClick = { pickStep = true }, contentPadding = PaddingValues(horizontal = 14.dp, vertical = 0.dp), modifier = Modifier.padding(horizontal = 10.dp).height(34.dp)) { Text(Recorder.fmt(adjStep, if (adjStep % 1.0 != 0.0) 1 else 0), fontSize = 14.sp, fontWeight = FontWeight.ExtraBold, color = RxColors.brandInk) }
+                        FilledTonalButton(enabled = selCells.isNotEmpty(), onClick = { applyDelta(adjStep) }, contentPadding = PaddingValues(horizontal = 18.dp, vertical = 0.dp), modifier = Modifier.height(34.dp)) { Text("+", fontSize = 18.sp, fontWeight = FontWeight.ExtraBold) }
+                    }
+                    if (pickStep) { var txtStep by remember { mutableStateOf(Recorder.fmt(adjStep, if (adjStep % 1.0 != 0.0) 1 else 0)) }; AlertDialog(onDismissRequest = { pickStep = false }, containerColor = RxColors.card, title = { Text(if (isVi) "Chọn bước nhảy (+ / −)" else "Select Step (+ / −)", fontSize = 15.sp, fontWeight = FontWeight.Bold) }, text = { Column(verticalArrangement = Arrangement.spacedBy(8.dp)) { Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) { listOf(0.1, 0.2, 0.5, 1.0, 2.0, 5.0, 10.0).forEach { st -> FilterChip(selected = abs(adjStep - st) < 0.001, onClick = { adjStep = st; pickStep = false }, label = { Text(Recorder.fmt(st, if (st % 1.0 != 0.0) 1 else 0), fontWeight = FontWeight.Bold) }) } }; OutlinedTextField(value = txtStep, onValueChange = { txtStep = it }, keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.Number), singleLine = true, label = { Text(if (isVi) "Hoặc nhập số tùy ý" else "Or enter custom value") }, modifier = Modifier.fillMaxWidth()) } }, confirmButton = { TextButton(onClick = { txtStep.replace(',', '.').toDoubleOrNull()?.takeIf { it > 0.0 }?.let { adjStep = it }; pickStep = false }) { Text(if (isVi) "Áp dụng" else "Apply", fontWeight = FontWeight.Bold) } }, dismissButton = { TextButton(onClick = { pickStep = false }) { Text(if (isVi) "Hủy" else "Cancel") } }) }
+                }
+            }
+        }
+    } else {
+
+        Column(Modifier.fillMaxSize().background(RxColors.bg).padding(8.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text(if (isVi) "AI Auto-Tune (Chọn bảng)" else "AI Auto-Tune (Select Map)", fontSize = 14.sp, fontWeight = FontWeight.Bold, color = RxColors.brandInk, modifier = Modifier.weight(1f))
+                OutlinedButton(onClick = { showDetail = true }, contentPadding = PaddingValues(horizontal = 10.dp, vertical = 0.dp), modifier = Modifier.height(30.dp)) { Text(if (isVi) "Chi tiết" else "Detail", fontSize = 11.sp, fontWeight = FontWeight.Bold) }
+            }
+            Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                listOf(5 to "Fuel AP / MAP", 1 to "Fuel Base", 6 to "Gear Fuel G1->G6", 3 to "Spark Angle", 2 to "Acc Fuel", 4 to "Temp Comp").forEach { (idx, btnLbl) ->
+                    Button(onClick = { openSheet = idx }, colors = ButtonDefaults.buttonColors(containerColor = RxColors.card, contentColor = RxColors.text), border = BorderStroke(1.dp, RxColors.line), shape = RoundedCornerShape(10.dp), modifier = Modifier.fillMaxWidth().height(48.dp)) {
+                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) { Text(btnLbl, fontSize = 13.5.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f)); Text(if (isVi) "Mở biểu đồ ›" else "Open Map ›", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = RxColors.brandInk) }
+                    }
+                }
+            }
+            if (showDetail) AlertDialog(onDismissRequest = { showDetail = false }, containerColor = RxColors.card, title = { Text(if (isVi) "Hướng Dẫn Sử Dụng AI Smart Auto-Tune" else "AI Smart Auto-Tune User Guide", fontSize = 15.sp, fontWeight = FontWeight.Bold, color = RxColors.brandInk) }, text = {
+                Column(Modifier.heightIn(max = 360.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    val items = if (isVi) listOf(
+                        "1. Nguyên lý hoạt động thông minh" to "• Chốt thời gian chuẩn (Dynamic O2 Delay): Tự đối chiếu ngược độ trễ khí thải từ 180ms (2000 RPM) xuống 45ms (10000+ RPM) giúp khớp chính xác O2 vào đúng ô bướm ga, loại bỏ hiện tượng Trôi Map.\n• Bộ lọc mẫu khắt khe (Valid): Chỉ nhận mẫu khi hội đủ 5 điều kiện chuẩn: WBO2 ổn định (10.0–17.5), Nhiệt độ máy ≥ 72°C, RPM ≥ 1300, TPS ≥ 3% và Ga êm (dTPS ≤ 4.5%). Nếu bạn vặn thốc, hệ thống sẽ lọc bỏ mẫu này khỏi Bảng xăng chính (và chỉ thu thập khi bạn mở riêng Bảng Bù xăng tăng tốc - Accel Enrich).\n• Thuật toán lan tỏa GPR 3D: Tự động tính phần bù cho các ô lân cận chưa chạy tới để tạo bản đồ mượt mà trên luồng nền.",
+                        "2. Quy trình 3 bước sử dụng" to "• Bước 1 (Chuẩn bị & Bắt đầu): Mở bảng cần Tune, bấm nút xanh lá [▶ Bắt đầu]. App tự động tắt vòng kín/Auto-Tune gốc của ECU để chống xung đột và bắt đầu đếm giờ [⏱ 00:00 ✕].\n• Bước 2 (Quan sát Live): Chuyển qua lại giữa [Bản đồ Xăng] và [Nhiệt AFR], theo dõi đèn AT Running nháy xanh cùng chỉ số Chuẩn | Bỏ phía trên lưới.\n• Bước 3 (Review & Áp dụng): Bấm nút cam [⏱ ... ✕] để vào Chế độ So sánh (Số cũ nhỏ ở trên, Số mới in đậm màu Đỏ ở dưới). Bấm [✓ Áp dụng toàn bộ] để ghi thẳng xuống ECU hoặc [✕ Hủy bỏ kết quả].",
+                        "3. Lưu ý an toàn (Interlock)" to "Mỗi lần bấm Bắt đầu chỉ Tune độc lập 1 bảng duy nhất. Khi đang thu thập [⏱] hoặc đang xem lại, nút Quay lại sẽ được khóa cảnh báo để bảo vệ dữ liệu không bị trộn nhầm giữa các bảng."
+                    ) else listOf(
+                        "1. Smart Core Engine" to "• Dynamic O2 Delay: Auto-aligns exhaust delay from 180ms (2000 RPM) down to 45ms (10000+ RPM) to match O2 readings with the exact throttle cell, eliminating lag offset.\n• Strict Gatekeeper (Valid): Records samples only when WBO2 is valid (10.0–17.5), T_Eng ≥ 72°C, RPM ≥ 1300, TPS ≥ 3%, and Steady throttle (dTPS ≤ 4.5%). Rapid throttle openings are filtered out of Main Fuel (and only collected in Accel Enrichment).\n• 3D GPR Smoothing: Interpolates visited cells into neighboring unvisited cells smoothly in background.",
+                        "2. 3-Step Workflow" to "• Step 1 (Start): Open target map and tap green [▶ Start]. Stock ECU Closed-Loop/Auto-Tune is automatically turned OFF and timer [⏱ 00:00 ✕] begins.\n• Step 2 (Live Feedback): Switch between [Fuel Map] and [AFR Map], monitoring the blinking AT Running LED and Valid | Drop counters above the grid.\n• Step 3 (Review & Apply): Tap orange timer [⏱ ... ✕] to enter Review Mode (Old value above, New value bold Red below). Tap [✓ Apply All] to flash ECU or [✕ Discard].",
+                        "3. Safe Interlock Protection" to "Each session tunes one table independently. Navigation back is locked with a warning while recording [⏱] or reviewing to prevent cross-table data corruption."
+                    )
+                    items.forEach { (h, b) -> Column(Modifier.fillMaxWidth().background(RxColors.bg, RoundedCornerShape(8.dp)).padding(8.dp)) { Text(h, fontSize = 12.sp, fontWeight = FontWeight.Bold, color = RxColors.brandInk); Text(b, fontSize = 11.sp, color = RxColors.text, lineHeight = 15.sp) } }
+                }
+            }, confirmButton = { TextButton(onClick = { showDetail = false }) { Text(if (isVi) "Đóng" else "Close", fontWeight = FontWeight.Bold) } })
+        }
+    }
+}
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+

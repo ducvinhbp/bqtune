@@ -1,0 +1,133 @@
+﻿=== 1. Strings.kt ===
+package io.github.xeno_hf.rex.ui
+
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import rx.protocol.Fmt
+import io.github.xeno_hf.rex.res.StringTables
+
+/**
+ * ä»‹é¢å­—ä¸²ï¼ˆå››ç¨®èªžè¨€ï¼‰ã€‚è¡¨ç”± build æ™‚å¾ž Android çš„ strings.xml ç”¢ç”Ÿï¼ˆio.github.xeno_hf.rex.res.Rï¼‰ã€‚
+ * èªžè¨€è·Ÿéš¨ç³»çµ±åå¥½ï¼›App å…§ä¸è¨­åˆ‡æ›ï¼ˆAndroid 13+ï¼iOS ç”±ç³»çµ±çš„ã€ŒApp èªžè¨€ã€æŒ‡å®šï¼‰ã€‚
+ */
+object Strings {
+    enum class Lang { EN, ZH_HANT, ZH_HANS, JA }
+
+    var lang by mutableStateOf(Lang.EN)
+        private set
+
+    /** ä¾ç³»çµ±åå¥½èªžè¨€æ¸…å–®ï¼ˆBCP 47ï¼Œä¾‹ zh-Hant-TWã€zh-CNã€ja-JPï¼‰æŒ‘ç¬¬ä¸€å€‹æ”¯æ´çš„ã€‚ */
+    fun setLanguage(tags: List<String>) { lang = pick(tags) }
+
+    fun pick(tags: List<String>): Lang {
+        for (raw in tags) {
+            val t = raw.replace('_', '-').lowercase()
+            val parts = t.split('-')
+            when (parts.first()) {
+                "zh" -> return when {
+                    "hans" in parts -> Lang.ZH_HANS
+                    "hant" in parts -> Lang.ZH_HANT
+                    parts.any { it in setOf("cn", "sg", "my") } -> Lang.ZH_HANS
+                    else -> Lang.ZH_HANT
+                }
+                "ja" -> return Lang.JA
+                "en" -> return Lang.EN
+            }
+        }
+        return Lang.EN
+    }
+
+    private fun table(l: Lang) = when (l) {
+        Lang.EN -> StringTables.en
+        Lang.ZH_HANT -> StringTables.zhHant
+        Lang.ZH_HANS -> StringTables.zhHans
+        Lang.JA -> StringTables.ja
+    }
+
+    fun get(id: Int, vararg args: Any?): String {
+        val s = table(lang)[id] ?: StringTables.en[id] ?: "?"
+        return if (args.isEmpty()) s else Fmt.format(s, *args)
+    }
+}
+
+/** å–ä»£ Android çš„ stringResourceï¼šè®€ [Strings.lang]ï¼Œæ›èªžè¨€æ™‚è‡ªå‹•é‡ç¹ªã€‚ */
+@Composable
+fun stringResource(id: Int, vararg args: Any?): String = Strings.get(id, *args)
+
+
+=== 2. Language UI in More.kt ===
+
+
+=== 3. locales_config.xml ===
+<?xml version="1.0" encoding="utf-8"?>
+<locale-config xmlns:android="http://schemas.android.com/apk/res/android">
+    <locale android:name="en" />
+    <locale android:name="zh-Hant-TW" />
+    <locale android:name="zh-Hans-CN" />
+    <locale android:name="ja" />
+</locale-config>
+
+
+=== 4. CalStrings.kt (First 60 lines) ===
+// åŠŸèƒ½å°ˆé çš„å­—ä¸²ï¼ˆEnglishã€ç¹é«”ä¸­æ–‡ã€ç®€ä½“ä¸­æ–‡ã€æ—¥æœ¬èªžï¼‰ã€‚ç°¡ä¸­ç”±ç¹ä¸­è½‰æ›ã€‚
+// éµåæ˜¯ç¨‹å¼å…§éƒ¨ç”¨çš„ä»£è™Ÿã€‚
+package xb.calui
+
+internal val CAL_STRINGS: Map<String, Array<String>> = mapOf(
+    "AFR_Clear" to arrayOf("Clear", "æ¸…é™¤", "æ¸…é™¤", "ã‚¯ãƒªã‚¢"),
+    "AFR_CloseLoopReady" to arrayOf("Closed loop active", "é–‰è¿´è·¯é‹ä½œä¸­", "é—­å›žè·¯è¿ä½œä¸­", "é–‰ãƒ«ãƒ¼ãƒ—åˆ¶å¾¡ä¸­"),
+    "AFR_Learn" to arrayOf("Lean", "åç¨€", "åç¨€", "ãƒªãƒ¼ãƒ³"),
+    "AFR_Medium" to arrayOf("Balanced", "é©ä¸­", "é€‚ä¸­", "æ¨™æº–"),
+    "AFR_Rich" to arrayOf("Rich", "åæ¿ƒ", "åæµ“", "ãƒªãƒƒãƒ"),
+    "AT_TabEngAP" to arrayOf("Use the D3Cyl1VM table?", "æ”¹ç”¨ D3Cyl1VM è¡¨ï¼Ÿ", "æ”¹ç”¨ D3Cyl1VM è¡¨ï¼Ÿ", "D3Cyl1VM ãƒ†ãƒ¼ãƒ–ãƒ«ã‚’ä½¿ã„ã¾ã™ã‹ï¼Ÿ"),
+    "AT_TabSwitch" to arrayOf("Auto-tune table", "è‡ªå‹•èª¿æ ¡ä½¿ç”¨çš„è¡¨", "è‡ªåŠ¨è°ƒæ ¡ä½¿ç”¨çš„è¡¨", "è‡ªå‹•èª¿æ•´ã«ä½¿ã†ãƒ†ãƒ¼ãƒ–ãƒ«"),
+    "AT_TabTPS" to arrayOf("Use the D3Cyl1VM_TPS_F table?", "æ”¹ç”¨ D3Cyl1VM_TPS_F è¡¨ï¼Ÿ", "æ”¹ç”¨ D3Cyl1VM_TPS_F è¡¨ï¼Ÿ", "D3Cyl1VM_TPS_F ãƒ†ãƒ¼ãƒ–ãƒ«ã‚’ä½¿ã„ã¾ã™ã‹ï¼Ÿ"),
+    "CVT_Dyno_Mode" to arrayOf("Dyno mode", "é¦¬åŠ›æ©Ÿæ¨¡å¼", "é©¬åŠ›æœºæ¨¡å¼", "ãƒ€ã‚¤ãƒŽãƒ¢ãƒ¼ãƒ‰"),
+    "CVT_End_RPM" to arrayOf("RPM at end", "çµ‚é»žè½‰é€Ÿ", "ç»ˆç‚¹è½¬é€Ÿ", "çµ‚ç‚¹ã®å›žè»¢æ•°"),
+    "CVT_EngBrakeLevel" to arrayOf("Engine braking", "å¼•æ“Žç…žè»ŠåŠ›é“", "å¼•æ“Žç…žè½¦åŠ›é“", "ã‚¨ãƒ³ã‚¸ãƒ³ãƒ–ãƒ¬ãƒ¼ã‚­ã®å¼·ã•"),
+    "CVT_MaxEngRPM" to arrayOf("Engine RPM limit", "å¼•æ“Žè½‰é€Ÿä¸Šé™", "å¼•æ“Žè½¬é€Ÿä¸Šé™", "ã‚¨ãƒ³ã‚¸ãƒ³å›žè»¢æ•°ã®ä¸Šé™"),
+    "CVT_Max_HP_RPM" to arrayOf("RPM at peak power", "æœ€å¤§é¦¬åŠ›æ™‚è½‰é€Ÿ", "æœ€å¤§é©¬åŠ›æ—¶è½¬é€Ÿ", "æœ€å¤§å‡ºåŠ›æ™‚ã®å›žè»¢æ•°"),
+    "CVT_Protection" to arrayOf("eCVT protection", "eCVT ä¿è­·", "eCVT ä¿æŠ¤", "eCVT ä¿è­·"),
+    "CVT_Protection_Title" to arrayOf("Before turning protection off", "é—œé–‰ eCVT ä¿è­·ä¹‹å‰", "å…³é—­ eCVT ä¿æŠ¤ä¹‹å‰", "eCVT ä¿è­·ã‚’ã‚ªãƒ•ã«ã™ã‚‹å‰ã«"),
+    "CVT_Protection_Warning" to arrayOf("eCVT protection off\nWithout protection the CVT runs without its limits: the drivetrain works harder and parts are more likely to be damaged.", "eCVT ä¿è­·é—œé–‰\næ²’æœ‰ä¿è­·æ™‚ CVT ä¸å—é™åˆ¶é‹ä½œï¼Œå‚³å‹•è² æ“”è®Šå¤§ï¼Œé›¶ä»¶æ¯”è¼ƒå®¹æ˜“æå£žã€‚", "eCVT ä¿æŠ¤å…³é—­\næ²¡æœ‰ä¿æŠ¤æ—¶ CVT ä¸å—é™åˆ¶è¿ä½œï¼Œä¼ åŠ¨è´Ÿæ‹…å˜å¤§ï¼Œé›¶ä»¶æ¯”è¾ƒå®¹æ˜“æŸåã€‚", "eCVT ä¿è­·ã‚ªãƒ•\nä¿è­·ãŒãªã„ã¨ CVT ã¯åˆ¶é™ãªã—ã§å‹•ä½œã—ã€é§†å‹•ç³»ã®è² æ‹…ãŒå¢—ãˆã¦éƒ¨å“ãŒå‚·ã¿ã‚„ã™ããªã‚Šã¾ã™ã€‚"),
+    "CVT_Reset" to arrayOf("Back to defaults", "å›žåˆ°é è¨­å€¼", "å›žåˆ°é»˜è®¤å€¼", "åˆæœŸå€¤ã«æˆ»ã™"),
+    "CVT_Risk_Confirm" to arrayOf("I accept the risk and want to adjust", "æˆ‘äº†è§£é¢¨éšªï¼Œè¦èª¿æ•´", "æˆ‘äº†è§£é£Žé™©ï¼Œè¦è°ƒæ•´", "ãƒªã‚¹ã‚¯ã‚’æ‰¿çŸ¥ã®ã†ãˆã§èª¿æ•´ã™ã‚‹"),
+    "CVT_Start_RPM" to arrayOf("RPM at start", "èµ·é»žè½‰é€Ÿ", "èµ·ç‚¹è½¬é€Ÿ", "å§‹ç‚¹ã®å›žè»¢æ•°"),
+    "CVT_TCMLevel" to arrayOf("Shift speed", "æ›æª”å¿«æ…¢", "æ¢æ¡£å¿«æ…¢", "å¤‰é€Ÿã®é€Ÿã•"),
+    "CVT_Title_BaseSetting" to arrayOf("eCVT basics", "eCVT åŸºæœ¬è¨­å®š", "eCVT åŸºæœ¬è®¾ç½®", "eCVT ã®åŸºæœ¬è¨­å®š"),
+    "CVT_Title_SMode" to arrayOf("S mode target RPM", "S æ¨¡å¼ç›®æ¨™è½‰é€Ÿ", "S æ¨¡å¼ç›®æ ‡è½¬é€Ÿ", "S ãƒ¢ãƒ¼ãƒ‰ã®ç›®æ¨™å›žè»¢æ•°"),
+    "CVT_Title_TMode" to arrayOf("T mode target RPM", "T æ¨¡å¼ç›®æ¨™è½‰é€Ÿ", "T æ¨¡å¼ç›®æ ‡è½¬é€Ÿ", "T ãƒ¢ãƒ¼ãƒ‰ã®ç›®æ¨™å›žè»¢æ•°"),
+    "CVT_Warning1" to arrayOf("1. Wrong values can wear out the belt, pulleys and other drive parts sooner and make failures more likely.", "1. æ•¸å€¼è¨­éŒ¯æœƒè®“çš®å¸¶ã€æ™®åˆ©ç›¤ç­‰å‚³å‹•é›¶ä»¶æ›´å¿«è€—æï¼Œä¹Ÿæ¯”è¼ƒå®¹æ˜“æ•…éšœã€‚", "1. æ•°å€¼è®¾é”™ä¼šè®©çš®å¸¦ã€æ™®åˆ©ç›˜ç­‰ä¼ åŠ¨é›¶ä»¶æ›´å¿«è€—æŸï¼Œä¹Ÿæ¯”è¾ƒå®¹æ˜“æ•…éšœã€‚", "1. å€¤ã‚’èª¤ã‚‹ã¨ãƒ™ãƒ«ãƒˆã‚„ãƒ—ãƒ¼ãƒªãƒ¼ãªã©é§†å‹•ç³»ã®éƒ¨å“ãŒæ—©ãæ¶ˆè€—ã—ã€æ•…éšœã—ã‚„ã™ããªã‚Šã¾ã™ã€‚"),
+    "CVT_Warning2" to arrayOf("2. Aggressive settings can wear the belt and pulleys very quickly and may damage the drivetrain.", "2. è¨­å®šå¤ªæ¿€é€²æ™‚ï¼Œçš®å¸¶èˆ‡æ™®åˆ©ç›¤æœƒå¾ˆå¿«ç£¨æï¼Œåš´é‡æ™‚å¯èƒ½æå£žå‚³å‹•ç³»çµ±ã€‚", "2. è®¾ç½®å¤ªæ¿€è¿›æ—¶ï¼Œçš®å¸¦ä¸Žæ™®åˆ©ç›˜ä¼šå¾ˆå¿«ç£¨æŸï¼Œä¸¥é‡æ—¶å¯èƒ½æŸåä¼ åŠ¨ç³»ç»Ÿã€‚", "2. æ”»ã‚ã™ãŽãŸè¨­å®šã§ã¯ãƒ™ãƒ«ãƒˆã¨ãƒ—ãƒ¼ãƒªãƒ¼ã®æ‘©è€—ãŒæ—©ã¾ã‚Šã€é§†å‹•ç³»ãŒå£Šã‚Œã‚‹ã“ã¨ã‚‚ã‚ã‚Šã¾ã™ã€‚"),
+    "CVT_Warning3" to arrayOf("3. Check the eCVT for wear regularly after changing these settings.", "3. æ”¹éŽé€™äº›è¨­å®šå¾Œï¼Œè«‹å®šæœŸæª¢æŸ¥ eCVT çš„ç£¨æã€‚", "3. æ”¹è¿‡è¿™äº›è®¾ç½®åŽï¼Œè¯·å®šæœŸæ£€æŸ¥ eCVT çš„ç£¨æŸã€‚", "3. ã“ã‚Œã‚‰ã®è¨­å®šã‚’å¤‰ãˆãŸã‚ã¨ã¯ã€eCVT ã®æ‘©è€—ã‚’å®šæœŸçš„ã«ç¢ºèªã—ã¦ãã ã•ã„ã€‚"),
+    "CVT_Warning4" to arrayOf("4. Only change them if you know how your vehicle and its drivetrain behave, and do not run at the limit for long periods.", "4. è«‹åœ¨äº†è§£è‡ªå·±è»Šè¼›èˆ‡å‚³å‹•ç³»çµ±ç‰¹æ€§å¾Œå†èª¿æ•´ï¼Œä¹Ÿä¸è¦é•·æ™‚é–“åœ¨æ¥µé™ç‹€æ…‹ä¸‹é‹è½‰ã€‚", "4. è¯·åœ¨äº†è§£è‡ªå·±è½¦è¾†ä¸Žä¼ åŠ¨ç³»ç»Ÿç‰¹æ€§åŽå†è°ƒæ•´ï¼Œä¹Ÿä¸è¦é•¿æ—¶é—´åœ¨æžé™çŠ¶æ€ä¸‹è¿è½¬ã€‚", "4. è»Šä¸¡ã¨é§†å‹•ç³»ã®ç‰¹æ€§ã‚’ç†è§£ã—ãŸã†ãˆã§èª¿æ•´ã—ã€é™ç•Œä»˜è¿‘ã§ã®é•·æ™‚é–“ã®é‹è»¢ã¯é¿ã‘ã¦ãã ã•ã„ã€‚"),
+    "CVT_Warning_Title" to arrayOf("Read before changing eCVT settings", "èª¿æ•´ eCVT å‰è«‹å…ˆé–±è®€", "è°ƒæ•´ eCVT å‰è¯·å…ˆé˜…è¯»", "eCVT ã‚’èª¿æ•´ã™ã‚‹å‰ã«ãŠèª­ã¿ãã ã•ã„"),
+    "CalItem_Knock" to arrayOf("Knock control", "çˆ†éœ‡æŽ§åˆ¶", "çˆ†éœ‡æŽ§åˆ¶", "ãƒŽãƒƒã‚¯åˆ¶å¾¡"),
+    "CalTitle_AutoTune" to arrayOf("Auto tune", "è‡ªå‹•èª¿æ ¡", "è‡ªåŠ¨è°ƒæ ¡", "è‡ªå‹•èª¿æ•´"),
+    "CalTitle_CloseTps_BackFire" to arrayOf("Backfire when closing the throttle", "æ”¶æ²¹å›žç«", "æ”¶æ²¹å›žç«", "ã‚¢ã‚¯ã‚»ãƒ«ã‚’æˆ»ã—ãŸã¨ãã®ã‚¢ãƒ•ã‚¿ãƒ¼ãƒ•ã‚¡ã‚¤ã‚¢"),
+    "CalTitle_IdleAdj" to arrayOf("Idle air", "æ€ é€Ÿé€²æ°£é‡", "æ€ é€Ÿè¿›æ°”é‡", "ã‚¢ã‚¤ãƒ‰ãƒ«ç©ºæ°—é‡"),
+    "CalTitle_IdleLopePlus_BackFire" to arrayOf("Idle lope plus", "æ€ é€Ÿè²æµª Plus", "æ€ é€Ÿå£°æµª Plus", "ã‚¢ã‚¤ãƒ‰ãƒ«éŸ³ Plus"),
+    "CalTitle_IdleLope_BackFire" to arrayOf("Idle lope", "æ€ é€Ÿè²æµª", "æ€ é€Ÿå£°æµª", "ã‚¢ã‚¤ãƒ‰ãƒ«éŸ³"),
+    "CalTitle_OpenTps_BackFire" to arrayOf("Backfire when opening the throttle", "å‚¬æ²¹å›žç«", "å‚¬æ²¹å›žç«", "ã‚¢ã‚¯ã‚»ãƒ«ã‚’é–‹ã‘ãŸã¨ãã®ã‚¢ãƒ•ã‚¿ãƒ¼ãƒ•ã‚¡ã‚¤ã‚¢"),
+    "CalTitle_QS_BackFire" to arrayOf("Backfire on quick shifts", "å¿«æŽ’å›žç«", "å¿«æŽ’å›žç«", "ã‚¯ã‚¤ãƒƒã‚¯ã‚·ãƒ•ãƒˆæ™‚ã®ã‚¢ãƒ•ã‚¿ãƒ¼ãƒ•ã‚¡ã‚¤ã‚¢"),
+    "CalTitle_TPSLearn" to arrayOf("Throttle position learning", "ç¯€æ°£é–€ä½ç½®å­¸ç¿’", "èŠ‚æ°”é—¨ä½ç½®å­¦ä¹ ", "ã‚¹ãƒ­ãƒƒãƒˆãƒ«é–‹åº¦ã®å­¦ç¿’"),
+    "CalTitle_eBoost" to arrayOf("eBoost", "eBoost", "eBoost", "eBoost"),
+    "Comp_Threshold" to arrayOf("Push threshold", "å£“ç¸®é–€æª»", "åŽ‹ç¼©é—¨æ§›", "æŠ¼ã—å´ã®ã—ãã„å€¤"),
+    "Confirm" to arrayOf("OK", "ç¢ºå®š", "ç¡®å®š", "OK"),
+    "ETC_Default" to arrayOf("Default", "é è¨­", "é¢„è®¾", "åˆæœŸè¨­å®š"),
+    "ETC_Power1" to arrayOf("Power 1", "å‹•åŠ› 1", "åŠ¨åŠ› 1", "ãƒ‘ãƒ¯ãƒ¼ 1"),
+    "ETC_Power2" to arrayOf("Power 2", "å‹•åŠ› 2", "åŠ¨åŠ› 2", "ãƒ‘ãƒ¯ãƒ¼ 2"),
+    "ETC_Power3" to arrayOf("Power 3", "å‹•åŠ› 3", "åŠ¨åŠ› 3", "ãƒ‘ãƒ¯ãƒ¼ 3"),
+    "ETC_Power4" to arrayOf("Power 4", "å‹•åŠ› 4", "åŠ¨åŠ› 4", "ãƒ‘ãƒ¯ãƒ¼ 4"),
+    "EXUP_MAP" to arrayOf("Auto by MAP", "ä¾ MAP è‡ªå‹•", "ä¾ MAP è‡ªåŠ¨", "MAP ã§è‡ªå‹•"),
+    "EXUP_OFF" to arrayOf("Closed", "é—œ", "å…³", "é–‰"),
+    "EXUP_ON" to arrayOf("Open", "é–‹", "å¼€", "é–‹"),
+    "EXUP_RPM" to arrayOf("Auto by RPM", "ä¾è½‰é€Ÿè‡ªå‹•", "ä¾è½¬é€Ÿè‡ªåŠ¨", "å›žè»¢æ•°ã§è‡ªå‹•"),
+    "Fuel_CL" to arrayOf("O2 closed-loop correction", "å«æ°§é–‰è¿´è·¯ä¿®æ­£é‡", "å«æ°§é—­å›žè·¯ä¿®æ­£é‡", "O2 é–‰ãƒ«ãƒ¼ãƒ—è£œæ­£é‡"),
+    "IDLE_LessAir" to arrayOf("Less air", "æ¸›å°‘é€²æ°£", "å‡å°‘è¿›æ°”", "ç©ºæ°—ã‚’æ¸›ã‚‰ã™"),
+    "IDLE_LessAir_Note" to arrayOf("The engine idles above the target. Turn the idle screw or throttle stop screw to let in less air until the RPM sits in the green band.", "å¼•æ“Žæ€ é€Ÿé«˜æ–¼ç›®æ¨™ã€‚è½‰æ€ é€Ÿèžºçµ²æˆ–ç¯€æ°£é–€æ­¢æª”èžºçµ²æ¸›å°‘é€²æ°£ï¼Œç›´åˆ°è½‰é€Ÿè½åœ¨ç¶ è‰²ç¯„åœã€‚", "å¼•æ“Žæ€ é€Ÿé«˜äºŽç›®æ ‡ã€‚è½¬æ€ é€Ÿèžºä¸æˆ–èŠ‚æ°”é—¨æ­¢æ¡£èžºä¸å‡å°‘è¿›æ°”ï¼Œç›´åˆ°è½¬é€Ÿè½åœ¨ç»¿è‰²èŒƒå›´ã€‚", "ã‚¢ã‚¤ãƒ‰ãƒ«å›žè»¢ãŒç›®æ¨™ã‚ˆã‚Šé«˜ã‚ã§ã™ã€‚ã‚¢ã‚¤ãƒ‰ãƒ«ã‚¹ã‚¯ãƒªãƒ¥ãƒ¼ã‹ã‚¹ãƒ­ãƒƒãƒˆãƒ«ã‚¹ãƒˆãƒƒãƒ—ã‚¹ã‚¯ãƒªãƒ¥ãƒ¼ã§ç©ºæ°—ã‚’æ¸›ã‚‰ã—ã€å›žè»¢æ•°ã‚’ç·‘ã®ç¯„å›²ã«å…¥ã‚Œã¦ãã ã•ã„ã€‚"),
+    "IDLE_MeetTarget" to arrayOf("Air is right", "é€²æ°£é‡å‰›å¥½", "è¿›æ°”é‡åˆšå¥½", "ç©ºæ°—é‡ã¯é©æ­£"),
+    "IDLE_MeetTarget_Note" to arrayOf("Idle air is fine; nothing to adjust.", "æ€ é€Ÿé€²æ°£é‡æ²’å•é¡Œï¼Œä¸ç”¨èª¿æ•´ã€‚", "æ€ é€Ÿè¿›æ°”é‡æ²¡é—®é¢˜ï¼Œä¸ç”¨è°ƒæ•´ã€‚", "ã‚¢ã‚¤ãƒ‰ãƒ«ã®ç©ºæ°—é‡ã¯å•é¡Œã‚ã‚Šã¾ã›ã‚“ã€‚èª¿æ•´ã¯ä¸è¦ã§ã™ã€‚"),
+    "IDLE_MoreAir" to arrayOf("More air", "å¢žåŠ é€²æ°£", "å¢žåŠ è¿›æ°”", "ç©ºæ°—ã‚’å¢—ã‚„ã™"),

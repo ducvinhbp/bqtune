@@ -1,0 +1,281 @@
+﻿=== NUA SAU SCOPE 1.0.2 ===
+                FilledTonalButton(onClick = { val r = (scrubRatio ?: 0.5f).coerceIn(0f, 1f); val anc = (pan + r * (1f / zoom)).coerceIn(0f, 1f); val nz = (zoom / 1.5f).coerceAtLeast(1f); val np = (anc - r * (1f / nz)).coerceIn(0f, (1f - 1f / nz).coerceAtLeast(0f)); zoom = nz; pan = np; scrubRatio = ((anc - np) * nz).coerceIn(0f, 1f) }, contentPadding = PaddingValues(horizontal = 8.dp), modifier = Modifier.height(30.dp)) { Text("−", fontSize = 14.sp, fontWeight = FontWeight.Bold) }
+                Text("${Recorder.fmt(zoom.toDouble(), 1)}x", fontSize = 11.sp, color = RxColors.muted)
+                FilledTonalButton(onClick = { val r = (scrubRatio ?: 0.5f).coerceIn(0f, 1f); val anc = (pan + r * (1f / zoom)).coerceIn(0f, 1f); val nz = (zoom * 1.5f).coerceAtMost(16f); val np = (anc - r * (1f / nz)).coerceIn(0f, (1f - 1f / nz).coerceAtLeast(0f)); zoom = nz; pan = np; scrubRatio = ((anc - np) * nz).coerceIn(0f, 1f) }, contentPadding = PaddingValues(horizontal = 8.dp), modifier = Modifier.height(30.dp)) { Text("+", fontSize = 14.sp, fontWeight = FontWeight.Bold) }
+                TextButton(onClick = { staticLog = null; scrubRatio = null; aiText = "" }, contentPadding = PaddingValues(horizontal = 4.dp), modifier = Modifier.height(30.dp)) { Text("✕", fontSize = 13.sp, color = RxColors.danger) }
+            } else { Spacer(Modifier.weight(1f)); if (paused) FilterChip(selected = true, onClick = { paused = false; frozen = null; scrubRatio = null }, label = { Text(if (isVi) "Tạm dừng (Chạm chạy tiếp)" else "Paused (Tap to resume)", fontSize = 11.sp) }) }
+        }
+        Spacer(Modifier.height(4.dp))
+        if (logPair != null) {
+            val (_, loga) = logPair
+            val availCols = (1 until loga.names.size).toList(); val mapped = chans.mapNotNull { id -> loga.varIds.indexOf(id).takeIf { it >= 1 } }
+            val cols = (if (mapped.size < 5) (mapped + availCols.filter { it !in mapped }) else mapped).take(5); val total = loga.rows.size
+            if (total < 2 || cols.isEmpty()) { Box(Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center) { Text(if (isVi) "File log trống" else "Empty log file", color = RxColors.muted) } }
+            else {
+                val viewSpan = (1f / zoom).coerceIn(0.02f, 1f); val sIdx = (pan * (total - 1)).toInt().coerceIn(0, (total - 2).coerceAtLeast(0)); val eIdx = ((pan + viewSpan) * (total - 1)).toInt().coerceIn(sIdx + 1, total - 1)
+                val subRows = remember(loga, sIdx, eIdx) { loga.rows.subList(sIdx, eIdx + 1) }
+                val curIdx = ((scrubRatio ?: 0.5f) * (subRows.size - 1)).toInt().coerceIn(0, subRows.size - 1)
+                val tSec = (subRows[curIdx].getOrElse(0) { 0.0 }) / 1000.0
+                Text(if (isVi) "Con trỏ: ${Recorder.fmt(tSec, 2)}s (kéo trên biểu đồ để soi giá trị)" else "Cursor: ${Recorder.fmt(tSec, 2)}s (drag on chart to inspect)", fontSize = 10.5.sp, color = RxColors.muted)
+                Column(Modifier.fillMaxWidth().weight(1f), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                    cols.forEachIndexed { k, colIdx ->
+                        val traceColor = RxColors.traces[k % RxColors.traces.size]; val ys = remember(subRows, colIdx) { subRows.map { it.getOrElse(colIdx) { 0.0 } } }
+                        val lo = ys.minOrNull() ?: 0.0; val hi = ys.maxOrNull() ?: 1.0; val span = (hi - lo).takeIf { it > 1e-9 } ?: 1.0; val curVal = ys[curIdx]
+                        Column(Modifier.fillMaxWidth().weight(1f).background(RxColors.card, RoundedCornerShape(8.dp)).border(1.dp, RxColors.line.copy(alpha = 0.6f), RoundedCornerShape(8.dp)).padding(horizontal = 8.dp, vertical = 3.dp)) {
+                            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.clickable { pickSlot = k }) {
+                                Box(Modifier.size(8.dp).background(traceColor, CircleShape)); Spacer(Modifier.width(5.dp))
+                                Text(loga.names[colIdx], fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold, color = RxColors.text, maxLines = 1, modifier = Modifier.weight(1f))
+                                Text("[${Recorder.fmt(lo, 1)}~${Recorder.fmt(hi, 1)}]", fontSize = 10.sp, color = RxColors.muted); Spacer(Modifier.width(6.dp))
+                                Text(Recorder.fmt(curVal, 2), fontSize = 12.sp, fontWeight = FontWeight.Bold, color = traceColor)
+                            }
+                            Canvas(Modifier.fillMaxWidth().weight(1f).pointerInput(subRows.size) { detectTapGestures { o -> scrubRatio = (o.x / size.width.coerceAtLeast(1)).coerceIn(0f, 1f) } }.pointerInput(subRows.size) { detectDragGestures { c, _ -> scrubRatio = (c.position.x / size.width.coerceAtLeast(1)).coerceIn(0f, 1f) } }) {
+                                drawLine(RxColors.line.copy(alpha = 0.45f), Offset(0f, size.height * 0.5f), Offset(size.width, size.height * 0.5f), 1f, pathEffect = dash)
+                                val p = Path(); val step = (subRows.size / 400).coerceAtLeast(1); var first = true; var i = 0
+                                while (i < subRows.size) { val x = (i.toFloat() / (subRows.size - 1).coerceAtLeast(1)) * size.width; val y = size.height - ((ys[i] - lo) / span).toFloat() * (size.height * 0.84f) - size.height * 0.08f; if (first) { p.moveTo(x, y); first = false } else p.lineTo(x, y); i += step }
+                                drawPath(p, traceColor, style = Stroke(width = 1.9.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round))
+                                val cx = (curIdx.toFloat() / (subRows.size - 1).coerceAtLeast(1)) * size.width; val cy = size.height - ((curVal - lo) / span).toFloat() * (size.height * 0.84f) - size.height * 0.08f
+                                drawLine(RxColors.brandInk.copy(alpha = 0.85f), Offset(cx, 0f), Offset(cx, size.height), strokeWidth = 1.4.dp.toPx())
+                                drawCircle(Color.White, radius = 4.2.dp.toPx(), center = Offset(cx, cy)); drawCircle(traceColor, radius = 2.8.dp.toPx(), center = Offset(cx, cy))
+                            }
+                        }
+                    }
+                }
+            }
+                if (zoom > 1.01f) { Slider(value = pan, onValueChange = { pan = it.coerceIn(0f, (1f - 1f / zoom).coerceAtLeast(0f)) }, valueRange = 0f..(1f - 1f / zoom).coerceAtLeast(0.001f), modifier = Modifier.fillMaxWidth().height(26.dp)) }
+        } else {
+            val layout = live?.layout
+            LaunchedEffect(layout) {
+                if (layout != null) {
+                    val defs = layout.entryDefs.filter { !it.isBitContainer }
+                    fun findLive(exact: List<String>, sub: List<String>): Int? =
+                        defs.firstOrNull { d -> exact.any { e -> d.name.equals(e, true) } }?.absid
+                            ?: defs.firstOrNull { d -> sub.any { s -> d.name.contains(s, true) } }?.absid
+                    val pIds = listOfNotNull(
+                        findLive(listOf("RPM"), listOf("RPM")),
+                        findLive(listOf("TPS_Percent", "Tps_Percen", "TPS%"), listOf("TPS_Per", "TPS")),
+                        findLive(listOf("SA", "Spark", "SA_Final"), listOf("SA", "Spark")),
+                        findLive(listOf("T_Eng", "Temp_Eng"), listOf("T_Eng", "Temp")),
+                        findLive(listOf("GPS_Speed", "GPSSpeed", "Phone_GPS_Speed"), listOf("GPS_Speed", "GPS", "Speed"))
+                    )
+                    if (pIds.isNotEmpty() && chans.take(4) == listOf(26, 34, 29, 1433)) {
+                        val rest = defs.map { it.absid }.filter { it !in pIds }
+                        chans = (pIds + rest).take(5)
+                    }
+                }
+            }
+            val baseAct = chans.filter { layout == null || layout.indexOf(it) >= 0 }
+            val active = if (layout != null && baseAct.size < 5) (baseAct + layout.entryDefs.filter { !it.isBitContainer && it.absid !in baseAct }.map { it.absid }).take(5) else baseAct.take(5)
+            val data = (if (paused) frozen else null) ?: repo.history.snapshot()
+            if (layout == null || data.size < 2) { Box(Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center) { Text(stringResource(R.string.scope_waiting), color = RxColors.muted) } }
+            else {
+                val tEnd = data.last().first; val tStart = tEnd - windowSec * 1_000_000_000L; val win = data.filter { it.first >= tStart }
+                Column(Modifier.fillMaxWidth().weight(1f), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                    active.forEachIndexed { k, absid ->
+                        val traceColor = RxColors.traces[k % RxColors.traces.size]; val idx = layout.indexOf(absid); val def = layout.entryDefs[idx]
+                        val ys = remember(win, idx) { win.map { def.physical(it.second[idx]) } }; val lo = ys.minOrNull() ?: 0.0; val hi = ys.maxOrNull() ?: 1.0; val span = (hi - lo).takeIf { it > 1e-9 } ?: 1.0
+                        val curVal = scrubRatio?.let { r -> val tt = tStart + (r * windowSec * 1e9f).toLong(); val ni = win.indices.minByOrNull { kotlin.math.abs(win[it].first - tt) } ?: 0; ys.getOrElse(ni) { 0.0 } } ?: ys.lastOrNull() ?: 0.0
+                        Column(Modifier.fillMaxWidth().weight(1f).background(RxColors.card, RoundedCornerShape(8.dp)).border(1.dp, RxColors.line.copy(alpha = 0.6f), RoundedCornerShape(8.dp)).padding(horizontal = 8.dp, vertical = 3.dp)) {
+                            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.clickable { pickSlot = k }) {
+                                Box(Modifier.size(8.dp).background(traceColor, CircleShape)); Spacer(Modifier.width(5.dp))
+                                Text(def.name, fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold, color = RxColors.text, maxLines = 1, modifier = Modifier.weight(1f))
+                                Text("[${Recorder.fmt(lo, 1)}~${Recorder.fmt(hi, 1)}]", fontSize = 10.sp, color = RxColors.muted); Spacer(Modifier.width(6.dp))
+                                Text("${Recorder.fmt(curVal, 2)} ${def.unit.takeIf { it != "NA" } ?: ""}", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = traceColor)
+                            }
+                            Canvas(Modifier.fillMaxWidth().weight(1f).pointerInput(Unit) { detectTapGestures { o -> if (!paused) { paused = true; frozen = repo.history.snapshot(); scrubRatio = (o.x / size.width.coerceAtLeast(1)).coerceIn(0f, 1f) } else { paused = false; frozen = null; scrubRatio = null } } }.pointerInput(Unit) { detectDragGestures(onDragStart = { o -> if (!paused) { paused = true; frozen = repo.history.snapshot() }; scrubRatio = (o.x / size.width.coerceAtLeast(1)).coerceIn(0f, 1f) }, onDrag = { c, _ -> scrubRatio = (c.position.x / size.width.coerceAtLeast(1)).coerceIn(0f, 1f) }) }) {
+                                drawLine(RxColors.line.copy(alpha = 0.45f), Offset(0f, size.height * 0.5f), Offset(size.width, size.height * 0.5f), 1f, pathEffect = dash)
+                                val p = Path(); var lastX = 0f; var lastY = 0f
+                                win.forEachIndexed { i, (t, _) -> val x = ((t - tStart).toFloat() / (windowSec * 1e9f)) * size.width; val y = size.height - ((ys[i] - lo) / span).toFloat() * (size.height * 0.84f) - size.height * 0.08f; if (i == 0) p.moveTo(x, y) else p.lineTo(x, y); lastX = x; lastY = y }
+                                drawPath(p, traceColor, style = Stroke(width = 2.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round))
+                                if (win.isNotEmpty()) drawCircle(traceColor, radius = 2.8.dp.toPx(), center = Offset(lastX, lastY))
+                                scrubRatio?.let { r -> val cx = r * size.width; drawLine(RxColors.brandInk.copy(alpha = 0.85f), Offset(cx, 0f), Offset(cx, size.height), strokeWidth = 1.3.dp.toPx()) }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    pickSlot?.let { slot ->
+        val loga = staticLog?.second; val layout = live?.layout; var q by remember { mutableStateOf("") }; var tabAll by remember { mutableStateOf(false) }
+        AlertDialog(onDismissRequest = { pickSlot = null }, containerColor = RxColors.card, title = { Text(stringResource(R.string.scope_pick_title)) }, text = {
+            Column {
+                OutlinedTextField(q, { q = it }, label = { Text(stringResource(R.string.search)) }, singleLine = true, modifier = Modifier.fillMaxWidth()); Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) { FilterChip(selected = !tabAll, onClick = { tabAll = false }, label = { Text("Basic", fontSize = 12.sp) }); FilterChip(selected = tabAll, onClick = { tabAll = true }, label = { Text("All", fontSize = 12.sp) }) }
+                LazyColumn(Modifier.heightIn(max = 360.dp)) {
+                    if (loga != null) { items((run { val coreExact = listOf("RPM", "TPS", "TPS_Percent", "Tps_Percen", "TPS%", "AFR", "WBO2", "Lambda", "AFR_Target", "TargetAFR", "SA", "Spark", "SA_Final", "Inj_PW", "Inj_Time", "Inj_Duty", "Inj_Angle", "T_Eng", "Temp_Eng", "ECT", "T_Air", "IAT", "MAP", "P_Atm", "V_Bat", "Batt", "Speed", "GPS_Speed", "GPSSpeed", "Phone_GPS_Speed", "Gear", "GearNum", "Gear_Num", "Knock", "ISC", "ISC_Step", "Idle_RPM", "Fuel_Trim", "Fuel_Adj", "Closed_Loop", "O2_Volt", "QS", "TCS", "Wheelie", "EGT", "Boost"); val badPref = listOf("MGU", "BMS", "Malf", "NOS", "Mode", "Fuel5", "Fuel6", "Fuel7", "Fuel8", "Flag", "Err", "Raw", "Dbg", "Test"); val isCore: (String) -> Boolean = { n -> badPref.none { b -> n.contains(b, true) } && coreExact.any { k -> n.equals(k, true) || n.startsWith(k + "_", true) } }; val rank: (String) -> Int = { n -> coreExact.indexOfFirst { k -> n.equals(k, true) || n.startsWith(k + "_", true) }.let { if (it < 0) 999 else it } }; val all = (1 until loga.names.size).filter { loga.names[it].contains(q, true) }; if (tabAll) all else all.filter { isCore(loga.names[it]) }.sortedBy { rank(loga.names[it]) }.take(38).ifEmpty { all.take(38) } }).chunked(2)) { pair -> Row(Modifier.fillMaxWidth().padding(vertical = 3.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) { pair.forEach { cIdx -> OutlinedButton(onClick = { val next = chans.toMutableList(); val vid = loga.varIds.getOrElse(cIdx) { cIdx }; if (slot in next.indices) next[slot] = vid; chans = next; pickSlot = null }, modifier = Modifier.weight(1f).height(40.dp), shape = RoundedCornerShape(10.dp), contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp)) { Text(loga.names[cIdx], fontSize = 12.sp, maxLines = 1, modifier = Modifier.weight(1f)) } }; if (pair.size == 1) Spacer(Modifier.weight(1f)) } } }
+                    else if (layout != null) { items((run { val coreExact = listOf("RPM", "TPS", "TPS_Percent", "Tps_Percen", "TPS%", "AFR", "WBO2", "Lambda", "AFR_Target", "TargetAFR", "SA", "Spark", "SA_Final", "Inj_PW", "Inj_Time", "Inj_Duty", "Inj_Angle", "T_Eng", "Temp_Eng", "ECT", "T_Air", "IAT", "MAP", "P_Atm", "V_Bat", "Batt", "Speed", "GPS_Speed", "GPSSpeed", "Phone_GPS_Speed", "Gear", "GearNum", "Gear_Num", "Knock", "ISC", "ISC_Step", "Idle_RPM", "Fuel_Trim", "Fuel_Adj", "Closed_Loop", "O2_Volt", "QS", "TCS", "Wheelie", "EGT", "Boost"); val badPref = listOf("MGU", "BMS", "Malf", "NOS", "Mode", "Fuel5", "Fuel6", "Fuel7", "Fuel8", "Flag", "Err", "Raw", "Dbg", "Test"); val isCore: (String) -> Boolean = { n -> badPref.none { b -> n.contains(b, true) } && coreExact.any { k -> n.equals(k, true) || n.startsWith(k + "_", true) } }; val rank: (String) -> Int = { n -> coreExact.indexOfFirst { k -> n.equals(k, true) || n.startsWith(k + "_", true) }.let { if (it < 0) 999 else it } }; val all = layout.entryDefs.filter { !it.isBitContainer && it.name.contains(q, true) }; if (tabAll) all else all.filter { isCore(it.name) }.sortedBy { rank(it.name) }.take(38).ifEmpty { all.take(38) } }).chunked(2)) { pair -> Row(Modifier.fillMaxWidth().padding(vertical = 3.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) { pair.forEach { d -> OutlinedButton(onClick = { val next = chans.toMutableList(); if (slot in next.indices) next[slot] = d.absid; chans = next; repo.scopeChannels = next; pickSlot = null }, modifier = Modifier.weight(1f).height(40.dp), shape = RoundedCornerShape(10.dp), contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp)) { Text(d.name, fontSize = 12.sp, maxLines = 1, modifier = Modifier.weight(1f)); Text(d.unit, color = RxColors.muted, fontSize = 10.sp) } }; if (pair.size == 1) Spacer(Modifier.weight(1f)) } } }
+                }
+            }
+        }, confirmButton = { TextButton(onClick = { pickSlot = null }) { Text(stringResource(R.string.ok)) } })
+    }
+    if (pickLog) {
+        val logs = remember { (repo.ownRecordings() + repo.demoLogs.value).distinct() }
+        AlertDialog(onDismissRequest = { pickLog = false }, containerColor = RxColors.card, title = { Text(if (isVi) "Chọn File Log để xem lại" else "Select Log File") }, text = {
+            if (logs.isEmpty()) Text(if (isVi) "Chưa có file log nào" else "No log files found", color = RxColors.muted)
+            else LazyColumn(Modifier.heightIn(max = 340.dp)) { items(logs) { path -> val title = path.parent?.name?.takeIf { path.name == "decoded.loga" } ?: path.name; Row(Modifier.fillMaxWidth().clickable { pickLog = false; scope.launch { val parsed = withContext(Dispatchers.Default) { runCatching { repo.readLoga(path) }.getOrNull() }; if (parsed != null) { staticLog = title to parsed; aiText = ""; zoom = 1f; pan = 0f; scrubRatio = 0.5f; fun findCh(exact: List<String>, sub: List<String>): Int? { val i1 = (1 until parsed.names.size).firstOrNull { i -> exact.any { e -> parsed.names[i].equals(e, true) } }; val i2 = i1 ?: (1 until parsed.names.size).firstOrNull { i -> sub.any { s -> parsed.names[i].contains(s, true) } }; return i2?.let { parsed.varIds.getOrElse(it) { it } } }; val pIds = listOfNotNull(findCh(listOf("RPM"), listOf("RPM")), findCh(listOf("TPS_Percent", "Tps_Percen", "TPS%"), listOf("TPS_Per", "TPS")), findCh(listOf("SA", "Spark", "SA_Final"), listOf("SA", "Spark")), findCh(listOf("T_Eng", "Temp_Eng"), listOf("T_Eng", "Temp")), findCh(listOf("GPS_Speed", "GPSSpeed"), listOf("GPS_Speed", "GPS", "Speed"))); if (pIds.isNotEmpty()) { val rest = (1 until parsed.names.size).map { parsed.varIds.getOrElse(it) { it } }.filter { it !in pIds }; chans = (pIds + rest).take(5) } } } }.padding(vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) { Text(title, fontSize = 13.5.sp, fontWeight = FontWeight.Medium, modifier = Modifier.weight(1f)) } } }
+        }, confirmButton = { TextButton(onClick = { pickLog = false }) { Text(stringResource(R.string.ok)) } })
+    }
+}
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+=== TOAN BO SCOPE 1.0.3 ===
+package io.github.xeno_hf.rex.ui
+
+import io.github.xeno_hf.rex.res.R
+
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import rx.session.Recorder
+
+@Composable
+fun ScopeScreen() {
+    val repo = LocalRepo.current
+    val live by repo.live.collectAsState()
+    var chans by remember { mutableStateOf(repo.scopeChannels) }
+    var windowSec by remember { mutableStateOf(15) }
+    var paused by remember { mutableStateOf(false) }
+    var picking by remember { mutableStateOf(false) }
+    var frozen by remember { mutableStateOf<List<Pair<Long, LongArray>>?>(null) }
+    val l = live
+
+    val layout = l?.layout
+    val active = chans.filter { layout == null || layout.indexOf(it) >= 0 }.take(6)
+    val data = (if (paused) frozen else null) ?: repo.history.snapshot()
+
+    Column(Modifier.fillMaxSize().padding(12.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            listOf(5, 15, 60).forEach { s -> FilterChip(selected = windowSec == s, onClick = { windowSec = s }, label = { Text("${s}s") }, modifier = Modifier.padding(end = 6.dp)) }
+            FilterChip(selected = paused, onClick = { paused = !paused; frozen = if (paused) repo.history.snapshot() else null }, label = { Text(stringResource(if (paused) R.string.scope_paused else R.string.scope_pause)) })
+            Spacer(Modifier.weight(1f))
+            TextButton(onClick = { picking = true }) { Text(stringResource(R.string.scope_pick)) }
+        }
+        Card(Modifier.fillMaxWidth().weight(1f)) {
+            if (layout == null || data.size < 2) {
+                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { Text(stringResource(R.string.scope_waiting), color = RxColors.muted) }
+            } else {
+                val tEnd = data.last().first
+                val tStart = tEnd - windowSec * 1_000_000_000L
+                val win = data.filter { it.first >= tStart }
+                Canvas(Modifier.fillMaxSize()) {
+                    for (g in 1..3) {
+                        val y = size.height * g / 4
+                        drawLine(RxColors.line, Offset(0f, y), Offset(size.width, y), 1f)
+                    }
+                    active.forEachIndexed { k, absid ->
+                        val idx = layout.indexOf(absid)
+                        val def = layout.entryDefs[idx]
+                        val ys = win.map { def.physical(it.second[idx]) }
+                        val lo = ys.min(); val hi = ys.max(); val span = (hi - lo).takeIf { it > 1e-9 } ?: 1.0
+                        val p = Path()
+                        win.forEachIndexed { i, (t, _) ->
+                            val x = ((t - tStart).toFloat() / (windowSec * 1e9f)) * size.width
+                            val y = size.height - ((ys[i] - lo) / span).toFloat() * (size.height * 0.9f) - size.height * 0.05f
+                            if (i == 0) p.moveTo(x, y) else p.lineTo(x, y)
+                        }
+                        drawPath(p, RxColors.traces[k % RxColors.traces.size], style = Stroke(2.dp.toPx()))
+                    }
+                }
+            }
+        }
+        Spacer(Modifier.height(8.dp))
+        if (layout != null && data.isNotEmpty()) {
+            val last = data.last().second
+            val tEnd = data.last().first
+            val win = data.filter { it.first >= tEnd - windowSec * 1_000_000_000L }
+            active.forEachIndexed { k, absid ->
+                val idx = layout.indexOf(absid)
+                val def = layout.entryDefs[idx]
+                val ys = win.map { def.physical(it.second[idx]) }
+                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(vertical = 2.dp)) {
+                    Box(Modifier.size(10.dp).background(RxColors.traces[k % RxColors.traces.size], CircleShape))
+                    Spacer(Modifier.width(6.dp))
+                    Text(def.name, fontSize = 13.sp, modifier = Modifier.weight(1f))
+                    Mono("${Recorder.fmt(def.physical(last[idx]), 2)} ${def.unit.takeIf { it != "NA" } ?: ""}")
+                    Spacer(Modifier.width(8.dp))
+                    Mono("[${Recorder.fmt(ys.min(), 1)}~${Recorder.fmt(ys.max(), 1)}]", RxColors.muted, 11)
+                }
+            }
+            Text(stringResource(R.string.scope_window, windowSec), color = RxColors.muted, fontSize = 11.sp)
+        }
+    }
+
+    if (picking && layout != null) {
+        var q by remember { mutableStateOf("") }
+        var sel by remember { mutableStateOf(chans.toSet()) }
+        AlertDialog(
+            onDismissRequest = { picking = false },
+            containerColor = RxColors.card,
+            title = { Text(stringResource(R.string.scope_pick_title)) },
+            text = {
+                Column {
+                    OutlinedTextField(q, { q = it }, label = { Text(stringResource(R.string.search)) }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                    LazyColumn(Modifier.heightIn(max = 380.dp)) {
+                        items(layout.entryDefs.filter { !it.isBitContainer && it.name.contains(q, ignoreCase = true) }, key = { it.absid }) { d ->
+                            val on = d.absid in sel
+                            Row(Modifier.fillMaxWidth().clickable {
+                                sel = if (on) sel - d.absid else if (sel.size < 6) sel + d.absid else sel
+                            }.padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                                Box(Modifier.size(12.dp).background(if (on) RxColors.accent else RxColors.line, CircleShape))
+                                Spacer(Modifier.width(8.dp))
+                                Text(d.name, fontSize = 14.sp)
+                                Spacer(Modifier.weight(1f))
+                                Text(d.unit, color = RxColors.muted, fontSize = 11.sp)
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = { TextButton(onClick = { chans = sel.toList(); repo.scopeChannels = chans; picking = false }) { Text(stringResource(R.string.ok)) } },
+        )
+    }
+}

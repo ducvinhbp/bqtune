@@ -1,0 +1,448 @@
+﻿=== 1. MONITOR_TAB.KT ===
+package io.github.xeno_hf.rex.ui
+
+import io.github.xeno_hf.rex.res.R
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
+
+@Composable
+fun MonitorScreen(startTab: String? = null) {
+    val isVi = (Strings.lang == Strings.Lang.VI); var page by rememberSaveable { mutableStateOf(if (startTab.equals("channels", ignoreCase = true)) 1 else 0) }
+    Column(Modifier.fillMaxSize()) {
+        Row(
+            Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(start = 12.dp, end = 12.dp, top = 8.dp, bottom = 4.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            FilterChip(selected = page == 0, onClick = { page = 0 }, label = { Text(stringResource(R.string.tab_scope)) }, modifier = Modifier.padding(end = 6.dp))
+            FilterChip(selected = page == 1, onClick = { page = 1 }, label = { Text(stringResource(R.string.tab_channels)) }, modifier = Modifier.padding(end = 6.dp))
+            FilterChip(selected = page == 2, onClick = { page = 2 }, label = { Text((if (Strings.lang == Strings.Lang.VI) "Ghi log" else "Record Log")) }, modifier = Modifier.padding(end = 6.dp))
+            FilterChip(selected = page == 3, onClick = { page = 3 }, label = { Text(if (isVi) "Mã lỗi" else "DTCs") }, modifier = Modifier.padding(end = 6.dp))
+            FilterChip(selected = page == 4, onClick = { page = 4 }, label = { Text(if (isVi) "Chẩn đoán" else "Diagnostics") })
+        }
+        Box(Modifier.weight(1f)) {
+            when (page) {
+                0 -> ScopeScreen()
+                1 -> ChannelsScreen()
+                2 -> RecordsScreen()
+                3 -> Box(Modifier.fillMaxSize().padding(horizontal = 12.dp)) { MalfPane() }
+                4 -> Box(Modifier.fillMaxSize().padding(horizontal = 12.dp)) { DiagPane() }
+            }
+        }
+    }
+}
+
+
+
+
+
+=== 2. RECORDS.KT ===
+package io.github.xeno_hf.rex.ui
+
+import io.github.xeno_hf.rex.res.R
+
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import io.github.xeno_hf.rex.SessionDir
+
+@Composable
+fun RecordsScreen() {
+    val repo = LocalRepo.current
+    val rec by repo.recording.collectAsState()
+    val liveMarks by repo.liveMarks.collectAsState()
+    var refresh by remember { mutableIntStateOf(0) }
+    var list by remember { mutableStateOf<List<SessionDir>>(emptyList()) }
+    var confirmDelete by remember { mutableStateOf<SessionDir?>(null) }
+    var confirmShare by remember { mutableStateOf<SessionDir?>(null) }
+    var confirmPack by remember { mutableStateOf<SessionDir?>(null) }
+    val scope = rememberCoroutineScope()
+
+    LaunchedEffect(refresh, rec) { list = withContext(Dispatchers.Default) { SessionDir.list(repo.sessionsRoot) } }
+    // é–‹å§‹éŒ„è£½æ™‚æ–°çš„ä¸€ç­†æ’åœ¨æœ€ä¸Šé¢ï¼›æ¸…å–®è‹¥åœåœ¨åŽŸä½ï¼Œå®ƒæœƒè¢«æ“ åˆ°ç•«é¢å¤–
+    val listState = rememberLazyListState()
+    LaunchedEffect(list.firstOrNull()?.dir?.name) { if (rec != null) listState.scrollToItem(0) }
+
+    Column(Modifier.fillMaxSize().padding(12.dp)) {
+        rec?.let { r ->
+            Card(Modifier.fillMaxWidth()) {
+                Column {
+                    Text(stringResource(R.string.rec_recording), color = RxColors.danger, fontWeight = FontWeight.Bold)
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedButton(onClick = { addMark(repo) }) { Text(stringResource(R.string.rec_mark)) }
+                        Button(onClick = { repo.stopRecording(); refresh++ }) { Text(stringResource(R.string.rec_stop_recording)) }
+                    }
+                }
+            }
+            Spacer(Modifier.height(10.dp))
+        }
+        Text(stringResource(R.string.rec_list, list.size), fontWeight = FontWeight.Bold)
+        Spacer(Modifier.height(6.dp))
+        LazyColumn(state = listState, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            items(list, key = { it.dir.name }) { s ->
+                Card(Modifier.fillMaxWidth()) {
+                    Column {
+                        Text(s.dir.name, fontWeight = FontWeight.Bold)
+                        // æ­£åœ¨éŒ„çš„é‚£ç­†é‚„æ²’æ”¶æª”ï¼ˆmeta æ²’æœ‰ roundsï¼‰ï¼Œä¸æ˜¯ã€Œæ²’æœ‰æ­£å¸¸çµæŸã€
+                        val live = rec?.dir == s.dir
+                        Text(
+                            if (live) stringResource(R.string.rec_in_progress)
+                            else if (s.rounds != null) "${rx.protocol.Fmt.fixed(s.sizeBytes / 1e6, 1)} MB"
+                            else stringResource(R.string.rec_unfinished, s.sizeBytes / 1e6),
+                            color = if (live) RxColors.danger else if (s.rounds != null) RxColors.muted else RxColors.warn, fontSize = 12.sp,
+                        )
+                        val marks = if (live) liveMarks else s.marks
+                        if (marks.isNotEmpty()) Text(
+                            stringResource(R.string.rec_marks, marks.joinToString(" Â· ") { "#${it.n} ${it.clock}" }),
+                            color = RxColors.muted, fontSize = 12.sp, maxLines = 3, overflow = TextOverflow.Ellipsis,
+                        )
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            TextButton(onClick = { confirmShare = s }) { Text(stringResource(R.string.rec_share_all)) }
+                            TextButton(enabled = rec?.dir != s.dir, onClick = { confirmPack = s }) { Text(stringResource(R.string.rec_pack_xbl)) }
+                            TextButton(onClick = {
+                                val f = kotlinx.io.files.Path(s.dir, "decoded.loga")
+                                if (io.github.xeno_hf.rex.Fs.exists(f)) scope.launch {
+                                    val out = kotlinx.io.files.Path(repo.shareDir, "${s.dir.name}.loga")
+                                    runCatching {
+                                        withContext(Dispatchers.Default) { rx.session.ShareExport.copyLoga(f, out, rx.session.ShareExport.Mode.PUBLIC) }
+                                        repo.platform.share(out, "text/plain", "loga")
+                                    }.onFailure { Toasts.show(it.message ?: "Share failed") }
+                                }
+                            }) { Text(stringResource(R.string.rec_share_loga)) }
+                            TextButton(enabled = rec?.dir != s.dir, onClick = { confirmDelete = s }) { Text(stringResource(R.string.delete), color = RxColors.danger) }
+                        }
+                    }
+                }
+            }
+        }
+    }
+    confirmShare?.let { s ->
+        fun share(mode: rx.session.ShareExport.Mode) {
+            confirmShare = null
+            scope.launch {
+                val tag = if (mode == rx.session.ShareExport.Mode.PUBLIC) "" else "_full"
+                val staging = kotlinx.io.files.Path(repo.shareDir, "staging", s.dir.name + tag)
+                val zip = kotlinx.io.files.Path(repo.shareDir, "${s.dir.name}$tag.zip")
+                runCatching {
+                    withContext(Dispatchers.Default) {
+                        try {
+                            io.github.xeno_hf.rex.Fs.delete(staging)
+                            rx.session.ShareExport.copySession(s.dir, staging, mode)
+                            rx.session.ZipStore.zipDir(staging, zip)
+                        } finally { io.github.xeno_hf.rex.Fs.delete(staging) }
+                    }
+                    repo.platform.share(zip, "application/zip", s.dir.name)
+                }.onFailure { Toasts.show(it.message ?: "Share failed") }
+            }
+        }
+        AlertDialog(
+            onDismissRequest = { confirmShare = null },
+            containerColor = RxColors.card,
+            title = { Text(stringResource(R.string.rec_share_title)) },
+            text = { Text(stringResource(R.string.rec_share_text)) },
+            confirmButton = { TextButton(onClick = { share(rx.session.ShareExport.Mode.PUBLIC) }) { Text(stringResource(R.string.rec_share_public)) } },
+            dismissButton = { TextButton(onClick = { share(rx.session.ShareExport.Mode.DIAGNOSTIC) }) { Text(stringResource(R.string.rec_share_full), color = RxColors.warn) } },
+        )
+    }
+    confirmPack?.let { s ->
+        // è¦æ‰“åŒ…æ‰æ‰“åŒ…ï¼ˆ2026-11-16 ä½¿ç”¨è€…å®šï¼‰ï¼šéŒ„è£½ç…§èˆŠæ˜¯è³‡æ–™å¤¾ï¼Œé€™è£¡æ‰å£“æˆ .xbl äº¤çµ¦åˆ†äº«é¢æ¿
+        fun pack(mode: rx.session.ShareExport.Mode) {
+            confirmPack = null
+            scope.launch {
+                val tag = if (mode == rx.session.ShareExport.Mode.PUBLIC) "" else "_full"
+                val out = kotlinx.io.files.Path(repo.shareDir, "${s.dir.name}$tag.xbl")
+                runCatching {
+                    withContext(Dispatchers.Default) {
+                        rx.session.XblPack.pack(s.dir, out, kotlinx.io.files.Path(repo.shareDir, "staging", s.dir.name + tag + "_xbl"), mode, "ReX ${repo.platform.appVersion}")
+                    }
+                    repo.platform.share(out, rx.session.XblPack.MIME, s.dir.name)
+                }.onFailure { Toasts.show(it.message ?: "Pack failed") }
+            }
+        }
+        AlertDialog(
+            onDismissRequest = { confirmPack = null },
+            containerColor = RxColors.card,
+            title = { Text(stringResource(R.string.rec_pack_title)) },
+            text = { Text(stringResource(R.string.rec_pack_text)) },
+            confirmButton = { TextButton(onClick = { pack(rx.session.ShareExport.Mode.PUBLIC) }) { Text(stringResource(R.string.rec_share_public)) } },
+            dismissButton = { TextButton(onClick = { pack(rx.session.ShareExport.Mode.DIAGNOSTIC) }) { Text(stringResource(R.string.rec_share_full), color = RxColors.warn) } },
+        )
+    }
+    confirmDelete?.let { s ->
+        AlertDialog(
+            onDismissRequest = { confirmDelete = null },
+            containerColor = RxColors.card,
+            title = { Text(stringResource(R.string.rec_delete_title, s.dir.name)) },
+            text = { Text(stringResource(R.string.rec_delete_text)) },
+            confirmButton = { TextButton(onClick = { io.github.xeno_hf.rex.Fs.delete(s.dir); confirmDelete = null; refresh++ }) { Text(stringResource(R.string.delete), color = RxColors.danger) } },
+            dismissButton = { TextButton(onClick = { confirmDelete = null }) { Text(stringResource(R.string.cancel)) } },
+        )
+    }
+}
+
+=== 3. ROOT.KT (NAVIGATION) ===
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\ui\Root.kt:10:import androidx.compose.foundation.layout.safeDrawing
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\ui\Root.kt:11:import androidx.compose.foundation.layout.windowInsetsPadding
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\ui\Root.kt:12:import androidx.compose.foundation.layout.fillMaxHeight
+> D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\ui\Root.kt:13:import androidx.compose.material3.NavigationBarItemDefaults
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\ui\Root.kt:14:import androidx.compose.runtime.CompositionLocalProvider
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\ui\Root.kt:15:import androidx.compose.runtime.staticCompositionLocalOf
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\ui\Root.kt:16:import androidx.compose.ui.draw.clip
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\ui\Root.kt:48:import androidx.compose.material3.FilterChip
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\ui\Root.kt:49:import androidx.compose.material3.Icon
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\ui\Root.kt:50:import androidx.compose.material3.MaterialTheme
+> D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\ui\Root.kt:51:import androidx.compose.material3.NavigationBar
+> D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\ui\Root.kt:52:import androidx.compose.material3.NavigationBarItem
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\ui\Root.kt:53:import androidx.compose.material3.OutlinedButton
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\ui\Root.kt:54:import androidx.compose.material3.OutlinedTextField
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\ui\Root.kt:55:import androidx.compose.material3.Scaffold
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\ui\Root.kt:61:import androidx.compose.runtime.LaunchedEffect
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\ui\Root.kt:62:import androidx.compose.runtime.collectAsState
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\ui\Root.kt:63:import androidx.compose.runtime.getValue
+> D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\ui\Root.kt:64:import androidx.compose.runtime.mutableIntStateOf
+> D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\ui\Root.kt:65:import androidx.compose.runtime.mutableStateOf
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\ui\Root.kt:66:import androidx.compose.runtime.remember
+> D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\ui\Root.kt:67:import androidx.compose.runtime.rememberCoroutineScope
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\ui\Root.kt:68:import androidx.compose.runtime.saveable.rememberSaveable
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\ui\Root.kt:69:import androidx.compose.runtime.setValue
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\ui\Root.kt:70:import androidx.compose.ui.Alignment
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\ui\Root.kt:83:import io.github.xeno_hf.rex.Repo
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\ui\Root.kt:84:import io.github.xeno_hf.rex.Target
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\ui\Root.kt:85:
+> D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\ui\Root.kt:86:private var connBusy = false; private fun quickConnectEcu(repo: Repo, scope: kotlinx.coroutines.CoroutineScope, target: Target?) { if (target != null) { connBusy = false; repo.disconnect(); return }; if (connBusy) return; connBusy = true; val saved = repo.host.trim().ifEmpty { "192.168.88.88" }; repo.connect(Target.Ecu(saved)); scope.launch { try { if (repo.state.value != SessionState.Streaming) { val found = runCatching { repo.platform.ecuFinder().find(listOf(EcuFinder.KnownHost(saved))).map { it.probe.host } }.getOrDefault(emptyList()); val ip = found.firstOrNull(); if (ip != null && ip != saved) { repo.host = ip; repo.connect(Target.Ecu(ip)) } } } finally { connBusy = false } } }; private enum class Tab(val label: Int, val icon: ImageVector) {
+> D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\ui\Root.kt:87:    Dash(R.string.tab_dash, Icons.Filled.Home),
+> D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\ui\Root.kt:88:    Map(R.string.tab_map, Icons.Filled.Place),Monitor(R.string.tab_monitor, Icons.Filled.DateRange),
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\ui\Root.kt:89:    
+> D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\ui\Root.kt:90:    More(R.string.tab_more, Icons.Filled.Menu),
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\ui\Root.kt:91:}
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\ui\Root.kt:92:
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\ui\Root.kt:93:/** 全 App 的 Repo（Android：Application；iOS：App 啟動時建立）。 */
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\ui\Root.kt:95:
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\ui\Root.kt:96:/** 短暫提示（取代 Android Toast，兩個平台同一個樣子）。 */
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\ui\Root.kt:97:object Toasts {
+> D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\ui\Root.kt:98:    var message by mutableStateOf<String?>(null)
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\ui\Root.kt:99:        private set
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\ui\Root.kt:100:    // 序號要是 Compose state：同一句話連跳兩次時 message 沒變，只有序號變才會重組、重新顯示
+> D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\ui\Root.kt:101:    private var seq by mutableIntStateOf(0)
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\ui\Root.kt:102:    fun show(text: String) { message = text; seq++ }
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\ui\Root.kt:103:    internal val serial get() = seq
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\ui\Root.kt:104:}
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\ui\Root.kt:105:
+> D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\ui\Root.kt:106:/** App 進入點：主題＋Repo＋畫面。[startTab]＝開啟時的頁籤名稱（自動截圖驗收用，平常是 null）。 */
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\ui\Root.kt:107:@Composable
+> D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\ui\Root.kt:108:fun ReXApp(repo: Repo, startTab: String? = null) {
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\ui\Root.kt:109:    CompositionLocalProvider(LocalRepo provides repo) {
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\ui\Root.kt:110:        val theme by repo.theme.collectAsState()
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\ui\Root.kt:111:        RxTheme(theme) {
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\ui\Root.kt:112:            Box(Modifier.fillMaxSize()) {
+> D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\ui\Root.kt:113:                RxRoot(startTab)
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\ui\Root.kt:114:                ToastHost(Modifier.align(Alignment.BottomCenter))
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\ui\Root.kt:115:                // 儀表控制結果（MAP／AT／Pit／LC／TC／EB）轉成在地化 toast。
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\ui\Root.kt:116:                val control by repo.lastControl.collectAsState()
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\ui\Root.kt:137:private fun ToastHost(modifier: Modifier) {
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\ui\Root.kt:138:    val msg = Toasts.message ?: return
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\ui\Root.kt:139:    val serial = Toasts.serial
+> D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\ui\Root.kt:140:    var visible by remember(serial) { mutableStateOf(true) }
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\ui\Root.kt:141:    LaunchedEffect(serial) { kotlinx.coroutines.delay(2500); visible = false }
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\ui\Root.kt:142:    if (visible) Text(
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\ui\Root.kt:143:        msg, color = RxColors.text, fontSize = 14.sp,
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\ui\Root.kt:149:
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\ui\Root.kt:150:@OptIn(ExperimentalMaterial3Api::class)
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\ui\Root.kt:151:@Composable
+> D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\ui\Root.kt:152:fun RxRoot(startTab: String? = null) {
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\ui\Root.kt:153:    val repo = LocalRepo.current
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\ui\Root.kt:154:    val registry by repo.registry.collectAsState()
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\ui\Root.kt:155:    val state by repo.state.collectAsState()
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\ui\Root.kt:156:    val rec by repo.recording.collectAsState(); 
+> D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\ui\Root.kt:157:    val target by repo.target.collectAsState(); val uiScope = rememberCoroutineScope(); val askPerm = rememberLocationPermission { quickConnectEcu(repo, uiScope, target) }; val tapConn = { if (target == null && !repo.gps.hasPermission()) askPerm() else quickConnectEcu(repo, uiScope, target) }; 
+> D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\ui\Root.kt:158:    // 舊的頁籤名稱（scope、channels）現在是「監控」裡的分頁
+> D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\ui\Root.kt:159:    var tab by rememberSaveable { mutableStateOf(Tab.entries.firstOrNull { it.name.equals(startTab, ignoreCase = true) }
+> D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\ui\Root.kt:160:        ?: Tab.Monitor.takeIf { startTab.equals("scope", true) || startTab.equals("channels", true) } ?: Tab.Dash) }
+> D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\ui\Root.kt:161:    var showConnect by remember { mutableStateOf(false) }
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\ui\Root.kt:162:
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\ui\Root.kt:163:    LaunchedEffect(target) { repo.platform.keepScreenOn(target != null && repo.keepScreenOn) }
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\ui\Root.kt:164:
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\ui\Root.kt:171:    }
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\ui\Root.kt:172:
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\ui\Root.kt:173:    val content: @Composable () -> Unit = {
+> D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\ui\Root.kt:174:        when (tab) {
+> D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\ui\Root.kt:175:            Tab.Dash -> DashboardScreen()
+> D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\ui\Root.kt:176:            Tab.Monitor -> MonitorScreen(startTab)
+> D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\ui\Root.kt:177:            Tab.Map -> TuneScreen()
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\ui\Root.kt:178:            
+> D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\ui\Root.kt:179:            Tab.More -> MoreScreen()
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\ui\Root.kt:180:        }
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\ui\Root.kt:181:
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\ui\Root.kt:182:        }
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\ui\Root.kt:204:                // StatusBadge hidden
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\ui\Root.kt:205:                Spacer(Modifier.height(6.dp))
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\ui\Root.kt:206:                Column(Modifier.weight(1f), verticalArrangement = Arrangement.SpaceEvenly) {
+> D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\ui\Root.kt:207:                    Tab.entries.forEach { t -> RailItem(t, tab == t) { tab = t } }
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\ui\Root.kt:208:                }
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\ui\Root.kt:209:            }
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\ui\Root.kt:210:            CompositionLocalProvider(LocalBarActions provides actions) {
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\ui\Root.kt:211:                Column(Modifier.weight(1f).fillMaxSize()) {
+> D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\ui\Root.kt:212:                    if (tab != Tab.Dash) Row(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) { BatQuaiBrandLogo(24); Spacer(Modifier.weight(1f)); actions() }
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\ui\Root.kt:213:                    Box(Modifier.weight(1f).fillMaxWidth()) { content() }
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\ui\Root.kt:214:                }
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\ui\Root.kt:215:            }
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\ui\Root.kt:241:                    )
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\ui\Root.kt:242:                },
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\ui\Root.kt:243:                bottomBar = {
+> D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\ui\Root.kt:244:                    if (repo.platform.compactTabBar) CompactTabBar(tab) { tab = it }
+> D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\ui\Root.kt:245:                    else NavigationBar(containerColor = RxColors.card) {
+> D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\ui\Root.kt:246:                        Tab.entries.forEach { t ->
+> D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\ui\Root.kt:247:                            NavigationBarItem(selected = tab == t, onClick = { tab = t }, icon = { NavTabIcon(t) }, label = { Text(when (t) { Tab.Dash -> if (Strings.lang == Strings.Lang.VI) "Trang chủ" else "Home"; Tab.More -> if (Strings.lang == Strings.Lang.VI) "Cài đặt" else "Settings"; else -> stringResource(t.label) }) },
+> D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\ui\Root.kt:248:                                colors = NavigationBarItemDefaults.colors(indicatorColor = RxColors.brand.copy(alpha = 0.2f), selectedIconColor = RxColors.brandInk,
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\ui\Root.kt:249:                                    selectedTextColor = RxColors.brandInk))
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\ui\Root.kt:250:                        }
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\ui\Root.kt:251:                    }
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\ui\Root.kt:258:    if (showConnect) ConnectDialog(onDismiss = { showConnect = false }); CyberSplashOverlay()
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\ui\Root.kt:259:}
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\ui\Root.kt:260:
+> D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\ui\Root.kt:261:/** iOS 樣式的矮頁籤列（49 pt＋Home 指示條區；Material 的 NavigationBar 是 80 dp，小 iPhone 上太佔位）。 */
+> D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\ui\Root.kt:262:@Composable private fun NavTabIcon(t: Tab, modifier: Modifier = Modifier.size(24.dp), tint: Color = androidx.compose.material3.LocalContentColor.current) { if (t == Tab.Dash) { Icon(t.icon, null, tint = tint, modifier = modifier); return }; androidx.compose.foundation.Canvas(modifier) { val w = size.width; val h = size.height; val sw = 2.dp.toPx(); when (t) { Tab.Map -> { drawLine(tint, androidx.compose.ui.geometry.Offset(w * 0.24f, h * 0.76f), androidx.compose.ui.geometry.Offset(w * 0.64f, h * 0.36f), 2.8.dp.toPx(), cap = androidx.compose.ui.graphics.StrokeCap.Round); drawCircle(tint, w * 0.18f, androidx.compose.ui.geometry.Offset(w * 0.70f, h * 0.30f), style = androidx.compose.ui.graphics.drawscope.Stroke(sw)); drawCircle(tint, w * 0.13f, androidx.compose.ui.geometry.Offset(w * 0.22f, h * 0.78f), style = androidx.compose.ui.graphics.drawscope.Stroke(sw)) }; Tab.Monitor -> { val p = androidx.compose.ui.graphics.Path().apply { moveTo(w * 0.06f, h * 0.56f); lineTo(w * 0.24f, h * 0.56f); lineTo(w * 0.36f, h * 0.22f); lineTo(w * 0.50f, h * 0.80f); lineTo(w * 0.64f, h * 0.32f); lineTo(w * 0.76f, h * 0.56f); lineTo(w * 0.94f, h * 0.56f) }; drawPath(p, tint, style = androidx.compose.ui.graphics.drawscope.Stroke(sw, cap = androidx.compose.ui.graphics.StrokeCap.Round, join = androidx.compose.ui.graphics.StrokeJoin.Round)) }; else -> { val cx = w * 0.5f; val cy = h * 0.5f; drawCircle(tint, w * 0.16f, androidx.compose.ui.geometry.Offset(cx, cy), style = androidx.compose.ui.graphics.drawscope.Stroke(sw)); drawCircle(tint, w * 0.30f, androidx.compose.ui.geometry.Offset(cx, cy), style = androidx.compose.ui.graphics.drawscope.Stroke(sw, pathEffect = androidx.compose.ui.graphics.PathEffect.dashPathEffect(floatArrayOf(4.dp.toPx(), 3.2.dp.toPx()), 0f))) } } } }
+> D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\ui\Root.kt:263:@Composable private fun CompactTabBar(tab: Tab, onSelect: (Tab) -> Unit) {
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\ui\Root.kt:264:    Row(
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\ui\Root.kt:265:        Modifier.fillMaxWidth().background(RxColors.card)
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\ui\Root.kt:266:            .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom)).height(49.dp),
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\ui\Root.kt:267:        verticalAlignment = Alignment.CenterVertically,
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\ui\Root.kt:268:    ) {
+> D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\ui\Root.kt:269:        Tab.entries.forEach { t ->
+> D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\ui\Root.kt:270:            val tint = if (tab == t) RxColors.brandInk else RxColors.muted
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\ui\Root.kt:271:            Column(
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\ui\Root.kt:272:                Modifier.weight(1f).fillMaxHeight().clickable(interactionSource = null, indication = null) { onSelect(t) },
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\ui\Root.kt:273:                horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center,
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\ui\Root.kt:274:            ) {
+> D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\ui\Root.kt:275:                NavTabIcon(t, Modifier.size(24.dp), tint)
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\ui\Root.kt:276:                Spacer(Modifier.height(2.dp))
+> D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\ui\Root.kt:277:                Text(when (t) { Tab.Dash -> if (Strings.lang == Strings.Lang.VI) "Trang chủ" else "Home"; Tab.More -> if (Strings.lang == Strings.Lang.VI) "Cài đặt" else "Settings"; else -> stringResource(t.label) }, color = tint, fontSize = 10.sp, fontWeight = if (tab == t) FontWeight.SemiBold else FontWeight.Normal, maxLines = 1)
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\ui\Root.kt:278:            }
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\ui\Root.kt:279:        }
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\ui\Root.kt:280:    }
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\ui\Root.kt:301:val LocalBarActions = staticCompositionLocalOf<@Composable () -> Unit> { {} }
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\ui\Root.kt:302:
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\ui\Root.kt:303:@Composable
+> D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\ui\Root.kt:304:private fun RailItem(t: Tab, selected: Boolean, onClick: () -> Unit) {
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\ui\Root.kt:305:    val c = if (selected) RxColors.brandInk else RxColors.muted
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\ui\Root.kt:306:    Column(
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\ui\Root.kt:307:        Modifier.width(56.dp).clip(RoundedCornerShape(14.dp)).background(if (selected) RxColors.brand.copy(alpha = 0.16f) else Color.Transparent)
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\ui\Root.kt:308:            .clickable(onClick = onClick).padding(vertical = 4.dp),
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\ui\Root.kt:309:        horizontalAlignment = Alignment.CenterHorizontally,
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\ui\Root.kt:310:    ) {
+> D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\ui\Root.kt:311:        NavTabIcon(t, Modifier.size(22.dp), c)
+> D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\ui\Root.kt:312:        Text(when (t) { Tab.Dash -> if (Strings.lang == Strings.Lang.VI) "Trang chủ" else "Home"; Tab.More -> if (Strings.lang == Strings.Lang.VI) "Cài đặt" else "Settings"; else -> stringResource(t.label) }, fontSize = 10.sp, lineHeight = 13.sp, color = c)
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\ui\Root.kt:313:    }
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\ui\Root.kt:314:}
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\ui\Root.kt:315:
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\ui\Root.kt:416:fun ImportScreen() {
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\ui\Root.kt:417:    val repo = LocalRepo.current
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\ui\Root.kt:418:    val err by repo.registryError.collectAsState()
+> D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\ui\Root.kt:419:    val scope = rememberCoroutineScope()
+> D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\ui\Root.kt:420:    var busy by remember { mutableStateOf(false) }
+> D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\ui\Root.kt:421:    val pick = rememberFilePicker { _, bytes -> scope.launch { busy = true; repo.importControlFile(bytes); busy = false } }
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\ui\Root.kt:422:    val canDecrypt = repo.platform.canDecryptControlFile
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\ui\Root.kt:423:    val hasXTune = remember { repo.platform.xtuneInstalled() }
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\ui\Root.kt:424:    Column(Modifier.fillMaxSize().background(RxColors.bg).padding(24.dp).verticalScroll(rememberScrollState())) {
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\ui\Root.kt:434:        Spacer(Modifier.height(20.dp))
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\ui\Root.kt:435:        if (canDecrypt) {
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\ui\Root.kt:436:            Button(
+> D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\ui\Root.kt:437:                onClick = { scope.launch { busy = true; repo.importFrom { repo.platform.controlFileFromXTune() }; busy = false } },
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\ui\Root.kt:438:                enabled = hasXTune && !busy,
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\ui\Root.kt:439:                modifier = Modifier.fillMaxWidth(),
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\ui\Root.kt:440:            ) { Text(stringResource(if (hasXTune) R.string.import_from_xtune else R.string.xtune_missing)) }
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\ui\Root.kt:451:@Composable
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\ui\Root.kt:452:private fun ConnectDialog(onDismiss: () -> Unit) {
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\ui\Root.kt:453:    val repo = LocalRepo.current
+> D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\ui\Root.kt:454:    val scope = rememberCoroutineScope()
+> D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\ui\Root.kt:455:    var host by remember { mutableStateOf(repo.host) }
+> D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\ui\Root.kt:456:    var pw by remember { mutableStateOf(repo.secrets.get() ?: "") }
+> D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\ui\Root.kt:457:    var preset by remember { mutableStateOf(repo.currentPreset().id) }
+> D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\ui\Root.kt:458:    var bind by remember { mutableStateOf(repo.bind) }
+> D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\ui\Root.kt:459:    var ssid by remember { mutableStateOf(repo.ecuSsid) }
+> D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\ui\Root.kt:460:    var wpw by remember { mutableStateOf(repo.ecuWifiPw) }
+> D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\ui\Root.kt:461:    var scanning by remember { mutableStateOf(false) }
+> D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\ui\Root.kt:462:    var found by remember { mutableStateOf<List<String>?>(null) }
+> D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\ui\Root.kt:463:    var advanced by remember { mutableStateOf(false) }
+> D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\ui\Root.kt:464:    var editing by remember { mutableStateOf<Presets.Preset?>(null) }
+> D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\ui\Root.kt:465:    var demoPick by remember { mutableStateOf(false) }
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\ui\Root.kt:466:    val custom by repo.customPresets.collectAsState()
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\ui\Root.kt:467:    val reg = repo.registry.collectAsState().value
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\ui\Root.kt:468:
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\ui\Root.kt:471:        repo.connect(Target.Ecu(host.trim()))
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\ui\Root.kt:472:        onDismiss()
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\ui\Root.kt:473:    }
+> D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\ui\Root.kt:474:    var demoTarget by remember { mutableStateOf<Target?>(null) }
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\ui\Root.kt:475:    val askGpsDemo = rememberLocationPermission {
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\ui\Root.kt:476:        demoTarget?.let(repo::connect); demoTarget = null; demoPick = false; onDismiss()
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\ui\Root.kt:477:    }
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\ui\Root.kt:489:                Row(verticalAlignment = Alignment.CenterVertically) {
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\ui\Root.kt:490:                    TextButton(enabled = !scanning, onClick = {
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\ui\Root.kt:491:                        scanning = true; found = null
+> D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\ui\Root.kt:492:                        scope.launch {
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\ui\Root.kt:493:                            val finder = repo.platform.ecuFinder()
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\ui\Root.kt:494:                            found = runCatching {
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\ui\Root.kt:495:                                finder.find(listOf(EcuFinder.KnownHost(host.trim()))).map { it.probe.host }
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\ui\Root.kt:571:private fun DemoPicker(onStart: (Target) -> Unit, onDismiss: () -> Unit) {
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\ui\Root.kt:572:    val repo = LocalRepo.current
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\ui\Root.kt:573:    val logs by repo.demoLogs.collectAsState()
+> D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\ui\Root.kt:574:    var msg by remember { mutableStateOf<String?>(null) }
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\ui\Root.kt:575:    val pick = rememberFilePicker { name, bytes -> repo.importDemoLog(name, bytes) { msg = it } }
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\ui\Root.kt:576:    AlertDialog(
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\ui\Root.kt:577:        onDismissRequest = onDismiss,
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\ui\Root.kt:611:private fun PresetEditor(p: Presets.Preset, isNew: Boolean, onSave: (Presets.Preset) -> Unit, onDelete: () -> Unit, onDismiss: () -> Unit) {
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\ui\Root.kt:612:    val repo = LocalRepo.current
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\ui\Root.kt:613:    val reg = repo.registry.collectAsState().value ?: return
+> D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\ui\Root.kt:614:    var name by remember { mutableStateOf(p.title) }
+> D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\ui\Root.kt:615:    var q by remember { mutableStateOf("") }
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\ui\Root.kt:616:    val all = remember(reg) { Presets.allAbsids(reg) }
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\ui\Root.kt:617:    val pool = remember(reg) { all.distinct().mapNotNull { reg.values[it] }.filter { !it.isBitContainer }.sortedBy { it.label.lowercase() } }
+> D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\ui\Root.kt:618:    var sel by remember { mutableStateOf(p.absids.toSet().intersect(pool.map { it.absid }.toSet())) }
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\ui\Root.kt:619:    val shown = pool.filter { q.isBlank() || it.label.contains(q, true) || it.name.contains(q, true) }
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\ui\Root.kt:620:    AlertDialog(
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\ui\Root.kt:621:        onDismissRequest = onDismiss,

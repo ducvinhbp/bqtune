@@ -1,0 +1,289 @@
+﻿=== 1. REPO DONG 380-CUOI ===
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:27:import rx.session.Presets
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:28:import rx.session.Recorder
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:29:import rx.protocol.DashFn
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:30:import rx.session.Session
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:31:import rx.session.SessionListener
+> D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:32:import rx.session.SessionState
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:33:import rx.session.UplinkLink
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:34:import rx.session.WallClock
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:35:import io.github.xeno_hf.rex.Fs.nameWithoutExtension
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:36:import io.github.xeno_hf.rex.res.R
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:37:import io.github.xeno_hf.rex.ui.Strings
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:38:import io.github.xeno_hf.rex.ui.ThemeChoice
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:39:
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:40:/** ä¸€è¼ªå³æ™‚è³‡æ–™ã€‚ */
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:41:class Live(val layout: DecodedLayout, val raw: LongArray, val tNanos: Long, val seq: Long) {
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:42:    fun v(absid: Int): Double? = layout.physical(absid, raw)
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:43:}
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:44:
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:45:/** ç’°å½¢ç·©è¡ï¼šç¤ºæ³¢å™¨ç”¨ï¼ˆæœ€è¿‘ [capacity] è¼ªï¼‰ã€‚ */
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:46:class History(val capacity: Int = 1200) {
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:47:    private val lock = SynchronizedObject()
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:95:    /** ç”¨å…§å»ºå®šç¾©æ™‚ï¼å¹³å°ä»£è™Ÿï¼ˆS3ã€X2â€¦ï¼‰ï¼›ç”¨ä½¿ç”¨è€…åŒ¯å…¥çš„ XML æ™‚ç‚º nullã€‚ */
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:96:    val builtinKey = MutableStateFlow<String?>(null)
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:97:    val registryError = MutableStateFlow<String?>(null)
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:98:    /** å•Ÿå‹•æ™‚æ­£åœ¨è®€å¿«å–çš„å®šç¾©æª”ï¼ˆ7 MB XML è¦å¹¾ç§’ï¼‰ï¼›è®€å®Œå‰ä¸èƒ½é¡¯ç¤ºåŒ¯å…¥é ï¼Œå¦å‰‡åƒæ˜¯ã€Œé‡è£å¾Œè¦é‡åŒ¯ã€ã€‚ */
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:99:    val registryLoading = MutableStateFlow(false)
+> D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:100:    val state = MutableStateFlow<SessionState>(SessionState.Idle)
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:101:    val live = MutableStateFlow<Live?>(null)
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:102:    val target = MutableStateFlow<Target?>(null)
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:103:    val recording = MutableStateFlow<Recorder?>(null)
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:104:    /** æ­£åœ¨éŒ„çš„é‚£ç­†åˆ°ç›®å‰ç‚ºæ­¢çš„æ¨™è¨˜ï¼ˆæ”¶æª”å¾Œå¾ž events.jsonl è®€ï¼‰ã€‚ */
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:105:    val liveMarks = MutableStateFlow<List<Recorder.Mark>>(emptyList())
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:106:    val events = MutableStateFlow<List<String>>(emptyList())
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:107:    /** æœ¬æ¬¡é€£ç·šå‡ºç¾éŽçš„æ•…éšœç¢¼ï¼šåç¨± â†’ é¦–æ¬¡å‡ºç¾æ™‚é–“ã€‚ */
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:108:    val malfSeen = MutableStateFlow<Map<String, Long>>(emptyMap())
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:109:    val history = History()
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:110:    /** æœ€è¿‘å¹€ï¼ˆè¨ºæ–·é ï¼‰ï¼Œåªå­˜ç‰©ä»¶ï¼Œé¡¯ç¤ºæ™‚æ‰æ ¼å¼åŒ–ã€‚ */
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:111:    private val recentFrames = ArrayDeque<Triple<Long, Int, Frame>>()
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:112:    private val framesLock = SynchronizedObject()
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:113:    val tick = MutableStateFlow(0L) // è¨ºæ–·é åˆ·æ–°ç”¨
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:114:
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:115:    /** åˆ†äº«ç”¨å‰¯æœ¬çš„ä½ç½®ï¼›[Platform.cacheDir] åº•ä¸‹ï¼ŒAndroid çš„ FileProvider åªé–‹æ”¾é€™è£¡ã€‚ */
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:366:     */
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:367:    private fun tableForPlatform(s: () -> Session?, t: Target, preset: Presets.Preset, p: rx.protocol.EcuPlatform?, current: rx.protocol.ChannelTable): rx.protocol.ChannelTable {
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:368:        val key = builtinKey.value ?: return current
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:369:        val want = p?.controlFile?.takeIf(BuiltinDefs::has) ?: key
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:370:        if (want == key) return current
+> D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:371:        if (recording.value != null) stopRecording()
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:372:        useBuiltin(want)
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:373:        val reg = registry.value!!
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:374:        val table = tableFor(preset, reg)
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:375:        currentLayout = DecodedLayout(reg, table)
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:376:        history.clear(); malfSeen.value = emptyMap(); live.value = null
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:377:        log("Using built-in definitions for ${p?.label ?: want}: ${reg.channels.size} channels")
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:378:        s()?.let { synchronized(uplinkLock) { if (uplink.value != null) replaceUplinkLocked(it, t, table) } }
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:379:        return table
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:380:    }
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:381:
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:382:    private fun saveCompact(reg: ChannelRegistry) {
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:383:        runCatching { Fs.writeText(platform.compactCache, reg.toCompact()) }
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:384:    }
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:385:
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:386:    /** [block] å›žå‚³è»Šè¼›è³‡æ–™ XMLï¼›è§£æžæˆåŠŸå°±å­˜å¿«å–ã€‚ */
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:482:        // è·Ÿã€ŒæŽ¥ä¸‹ä¾†è¦ç”¨çš„é »é“è¡¨ã€æ¯”ï¼ˆé‚„æ²’ç”Ÿæ•ˆçš„è«‹æ±‚ä¹Ÿç®—ï¼‰ï¼Œé‡é€£å¾Œè¡¨è¢«é‡è¨­ä¹Ÿæœƒå†åŠ å›žä¾†
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:483:        val have = s.requestedTable.entries.map { it.absid }.toSet()
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:484:        val add = vars.filter { it !in have && reg.values[it] != null }.distinct()
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:485:        if (add.isEmpty()) return
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:486:        if (s.requestedTable.entries.size >= rx.protocol.ChannelTable.MAX_ENTRIES) { log("Feature page: no room in the channel table for ${add.joinToString()}"); return }
+> D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:487:        if (recording.value != null) { resumeRecording = true; stopRecording() }
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:488:        val took = s.requestMoreChannels(add.map { rx.protocol.ChannelTable.Entry(it, reg.values[it]!!.cellSize) }).map { it.absid }
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:489:        if (took.size < add.size) log("Feature page: no room in the channel table for ${(add - took.toSet()).joinToString()}")
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:490:        if (took.isNotEmpty()) log("Feature page: adding ${took.size} channels (${took.joinToString()})")
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:491:    }
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:492:
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:493:    var currentLayout: DecodedLayout? = null; private set
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:494:
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:495:    fun recentFrames(): List<Triple<Long, Int, Frame>> = synchronized(framesLock) { recentFrames.toList() }
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:496:
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:497:    fun log(text: String) {
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:498:        val ts = WallClock.format(WallClock.nowMs(), "HH:mm:ss")
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:499:        events.value = (events.value + "$ts  $text").takeLast(300)
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:500:    }
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:501:
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:502:    fun connect(t: Target) {
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:535:            switchJob = scope.launch { s.dashSwitch.collect { dashSwitch.value = it } }
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:536:            stateJob = scope.launch {
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:537:                s.state.collectLatest {
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:538:                    state.value = it
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:539:                    // é€£ä¸Šè»Šï¼ˆä¸å«é«”é©—æ¨¡å¼ï¼‰å°±è‡ªå‹•é–‹å§‹éŒ„ï¼›é‡é€£æ™‚æ²¿ç”¨åŒä¸€ä»½éŒ„è£½
+> D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:540:                    if (it == SessionState.Streaming && (autoRecord.value || resumeRecording) && t !is Target.Demo && recording.value == null) { resumeRecording = false; startRecording() }
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:541:                }
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:542:            }
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:543:            idleJob = scope.launch { autoStopWhenIdle(s) }
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:544:            log("Connect ${if (t is Target.Ecu) t.host else "demo"}; group ${preset.title}: ${table.entries.size} ch")
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:545:            s.start()
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:546:            if (gpsEnabled.value) gps.start()
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:547:            platform.onSessionActive(true)
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:548:        } }
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:549:    }
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:550:
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:551:    fun disconnect() = scope.launch { lifecycle.withLock { disconnectInternal(); platform.onSessionActive(false) } }
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:552:
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:553:    /** é€£ç·šèˆ‡æ–·ç·šæ•´æ®µä¸€æ¬¡ä¸€å€‹ï¼šèˆŠçš„æ‹†å®Œï¼ˆå«ç­‰åŒæ­¥é—œæŽ‰ï¼‰æ‰è£æ–°çš„ï¼Œæ‹†åˆ°ä¸€åŠä¸æœƒåŽ»æ¸…åˆ°æ–°é€£ç·šçš„ç‹€æ…‹ã€‚ */
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:554:    private val lifecycle = kotlinx.coroutines.sync.Mutex()
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:555:
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:558:        var lastData = platform.elapsedNanos() / 1_000_000
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:559:        while (true) {
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:560:            kotlinx.coroutines.delay(5_000)
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:561:            if (session !== s) return
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:562:            val now = platform.elapsedNanos() / 1_000_000
+> D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:563:            if (state.value == SessionState.Streaming) lastData = now
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:564:            val limit = idleStopMinutes
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:565:            if (limit > 0 && now - lastData > limit * 60_000L) {
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:566:                log("No data for $limit min, disconnecting")
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:567:                disconnect()
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:568:                return
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:569:            }
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:570:        }
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:571:    }
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:572:
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:573:    private suspend fun disconnectInternal() {
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:574:        idleJob?.cancel(); idleJob = null
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:575:        resumeRecording = false
+> D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:576:        stopRecording()
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:577:        platform.releaseEcuAp()
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:578:        // å…ˆåœ¨éŽ–å…§æŠŠé€£ç·šå’ŒåŒæ­¥æ•´å€‹æ‹†ä¸‹ä¾†ï¼Œä¹‹å¾Œçš„é–‹é—œï¼æ›è¡¨å°±çœ‹ä¸åˆ°é€™å€‹é€£ç·šã€ä¸æœƒå†é–‹æ–°çš„åŒæ­¥
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:579:        val (s, u) = synchronized(uplinkLock) {
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:580:            val pair = session to uplink.value
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:581:            pair.second?.let { pair.first?.removeListener(it) }
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:582:            uplink.value = null
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:583:            session = null
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:584:            pair
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:585:        }
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:586:        u?.close()
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:587:        s?.let { it.stop(); it.removeListener(listener) }
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:588:        gps.stop()
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:589:        stateJob?.cancel(); stateJob = null
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:590:        loginJob?.cancel(); loginJob = null; ecuLoggedIn.value = false
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:591:        switchJob?.cancel(); switchJob = null; dashSwitch.value = emptyMap()
+> D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:592:        state.value = SessionState.Idle
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:593:        target.value = null
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:594:    }
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:595:
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:596:    /** ç›®å‰ç”¨çš„è»Šä¸Šç†±é»žï¼ˆé¡¯ç¤ºç”¨ï¼‰ã€‚ */
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:597:    val ecuAp get() = platform.ecuAp
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:598:
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:599:    // ---------------- åˆ†èº«é¡å°„ ----------------
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:600:    val uplink = MutableStateFlow<UplinkLink?>(null)
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:601:
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:602:    /** é–‹é—œã€é€£ç·šã€æ–·ç·šã€æ›è¡¨éƒ½åœ¨é€™æŠŠéŽ–ä¸‹æ”¹ sessionï¼uplinkï¼Œé¿å…äº’ç›¸è“‹æŽ‰ï¼ˆä¾‹å¦‚é—œæŽ‰åŒæ­¥æ™‚å‰›å¥½é€£ä¸Šï¼Œåˆé–‹äº†æ–°çš„ï¼‰ã€‚ */
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:603:    private val uplinkLock = SynchronizedObject()
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:604:
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:605:    /** æ‹¿æŽ‰ä¸¦é—œæŽ‰ç›®å‰çš„åŒæ­¥ï¼›åŒæ­¥é–‹è‘—ã€è€Œä¸” [s] ä»æ˜¯ç›®å‰çš„é€£ç·šæ‰é–‹æ–°çš„ã€‚å‘¼å«è€…è¦æŒæœ‰ [uplinkLock]ã€‚ */
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:606:    private fun replaceUplinkLocked(s: Session?, t: Target? = target.value, table: rx.protocol.ChannelTable? = s?.table) {
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:607:        if (s == null || s !== session) return
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:691:        if (syncStatus.value is SyncStatus.Running) return
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:692:        syncStatus.value = SyncStatus.Running(0, 0)
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:693:        scope.launch {
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:694:            val (host, port) = syncHostPort()
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:695:            val busy = recording.value?.dir?.name
+> D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:696:            val rides = SessionDir.list(sessionsRoot).map { it.dir.name }.filter { it != busy && !it.startsWith("DEMO") }
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:697:            val work = Path(platform.cacheDir, "sync")
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:698:            syncStatus.value = try {
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:699:                val out = platform.syncNow(host, port, syncMe, pc, rides, { name ->
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:700:                    runCatching {
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:701:                        val f = Path(work, "$name.xbl")
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:702:                        rx.session.XblPack.pack(Path(sessionsRoot, name), f, Path(work, "stage_$name"), rx.session.ShareExport.Mode.DIAGNOSTIC, "ReX ${platform.appVersion}")
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:703:                        f
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:704:                    }.getOrNull()
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:705:                }, mapDefsRequest(), tunePackRequest()) { done, total -> syncStatus.value = SyncStatus.Running(done, total) }
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:706:                val saved = out.defs?.let { saveMapDefs(it.encodeToByteArray()) == null } == true
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:707:                val tpErr = out.tunePack?.let { tuning.savePack(it) }
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:708:                log("Synced with ${pc.name}: ${out.uploaded.size} uploaded, ${out.alreadyThere} already there, ${out.failed.size} failed" +
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:709:                    (out.defsError?.let { "; map definitions: $it" } ?: if (saved) "; map definitions updated" else "") +
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:710:                    (out.tunePackError?.let { "; tune pack: $it" } ?: tpErr?.let { "; tune pack not saved: $it" } ?: if (out.tunePack != null) "; tune pack updated" else ""))
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:711:                SyncStatus.Done(out, saved, out.tunePack != null && tpErr == null)
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:828:
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:829:    private fun startRecordingNow(s: Session, vehicle: Map<String, String>) {
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:830:        val layout = currentLayout ?: return
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:831:        if (recording.value != null) return
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:832:        val label = if (target.value is Target.Demo) "DEMO" else "ECU"
+> D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:833:        val dir = Recorder.newSessionDir(sessionsRoot, label)
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:834:        val info = mapOf(
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:835:            "ECU SN" to (if (label == "DEMO") "REPLAY" else ""),
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:836:            "Table ID" to (vehicle["Table ID"] ?: ""), "Product ID" to "",
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:837:        ) + vehicle.filterKeys { it != "Table ID" } + mapOf(
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:838:            "rx.version" to platform.appVersion,
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:839:            "rx.target" to (target.value?.toString() ?: ""),
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:840:            "rx.preset" to presetId,
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:841:            "rx.device" to platform.deviceName,
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:842:            "rx.node" to s.node.toString(),
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:843:        )
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:844:        val rec = Recorder(dir, layout, info,
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:845:            extras = (if (gpsEnabled.value) gps.logColumns() else emptyList()) + powerColumns(layout),
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:846:            nanoTime = platform::elapsedNanos, clockDomain = "platform.elapsedNanos")
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:847:        rec.onEvent(platform.elapsedNanos(), "Recording started: ${layout.table.entries.size} ch, ${layout.columns.size} columns")
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:848:        s.addListener(rec)
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:860:        fun w(raw: LongArray, v: Int, a: Int) = DerivedChannels.product(layout.physical(v, raw), layout.physical(a, raw))
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:861:        if (pair(163, 164)) add(Recorder.ExtraColumn(DerivedChannels.MGU_POWER, "ReX", "MGU_Power", 0) { w(it, 163, 164) })
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:862:        if (pair(1432, 1433)) add(Recorder.ExtraColumn(DerivedChannels.BMS_POWER, "ReX", "BMS_Power", 0) { w(it, 1432, 1433) })
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:863:    }
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:864:
+> D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:865:    fun stopRecording() {
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:866:        val rec = recording.value ?: return
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:867:        session?.removeListener(rec)
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:868:        runCatching { rec.onEvent(platform.elapsedNanos(), "Recording stopped: ${rec.rounds} rounds") }
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:869:        try {
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:870:            rec.close()
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:871:        } catch (e: Exception) {
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:872:            // æ”¶ä¸å®Œï¼ˆä¾‹ï¼šå„²å­˜ç©ºé–“æ»¿äº†ï¼‰ï¼šé—œæª”æ”¾æ£„æ²’å¯«å‡ºåŽ»çš„éƒ¨åˆ†ï¼Œé€™ç­†éŒ„è£½çš„ meta çœ‹å¾—å‡ºæ²’æ”¶å®Œ
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:873:            rec.abandon()
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:874:            log("Recording did not finalize: ${e.message ?: e::class.simpleName}")
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:875:        }
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:876:        recording.value = null
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:877:        liveMarks.value = emptyList()
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:878:        log("Recording stopped: ${rec.rounds} rounds, ${rec.frames} frames")
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:879:    }
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:880:
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:927:        }
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:928:    }
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:929:}
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:930:
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:931:/** å·²éŒ„è£½çš„ session å¤¾ã€‚ */
+> D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:932:data class SessionDir(val dir: Path, val sizeBytes: Long, val rounds: Long?, val frames: Long?, val marks: List<Recorder.Mark> = emptyList()) {
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:933:    companion object {
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:934:        private val ROUNDS = Regex("\"rounds\": (\\d+)")
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:935:        private val FRAMES = Regex("\"frames\": (\\d+)")
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:936:        private const val MAX_EVENTS_FOR_MARKS = 2L shl 20
+> D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:937:        fun list(root: Path): List<SessionDir> = Fs.list(root).filter { Fs.isDir(it) }
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:938:            .sortedByDescending { it.name.substringAfter('_') } // ä¾æ™‚é–“ï¼ˆECU_ï¼DEMO_ å‰ç¶´ä¸å½±éŸ¿ï¼‰ï¼Œæœ€æ–°åœ¨ä¸Š
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:939:            .map { d ->
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:940:                val metaFile = Path(d, "meta.json")
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:941:                val meta = if (Fs.exists(metaFile)) Fs.readText(metaFile) else ""
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:942:                // äº‹ä»¶æª”é€šå¸¸åªæœ‰å¹¾å KBï¼›ç•°å¸¸å¤§çš„ä¸ç‚ºäº†åˆ—æ¨™è¨˜æ•´æª”è®€é€²ä¾†
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:943:                val events = Path(d, "events.jsonl")
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:944:                val marks = if (Fs.size(events) in 1..MAX_EVENTS_FOR_MARKS) runCatching { Recorder.parseMarks(Fs.readText(events)) }.getOrDefault(emptyList()) else emptyList()
+> D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:945:                SessionDir(d, Fs.walkFiles(d).sumOf { Fs.size(it) },
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:946:                    ROUNDS.find(meta)?.groupValues?.get(1)?.toLong(), FRAMES.find(meta)?.groupValues?.get(1)?.toLong(), marks)
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:947:            }
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:948:    }
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:949:}
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:950:
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:951:
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:952:
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:953:
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:954:
+
+=== 2. STRINGS MALF ===
+D:\BQ_Tune\app\src\main\res\values\strings.xml:128:    <string name="rec_unfinished">%.1f MB · Not closed properly, data kept</string>
+D:\BQ_Tune\app\src\main\res\values\strings.xml:146:    <string name="malf_now">Active now</string>
+D:\BQ_Tune\app\src\main\res\values\strings.xml:147:    <string name="malf_none">No faults ✓</string>
+D:\BQ_Tune\app\src\main\res\values\strings.xml:148:    <string name="malf_seen">Seen this session (%d)</string>
+D:\BQ_Tune\app\src\main\res\values\strings.xml:149:    <string name="malf_first">%1$s · first %2$s</string>
+D:\BQ_Tune\app\src\main\res\values\strings.xml:150:    <string name="malf_hint">Fault codes reported by the bike’s ECU.</string>
+D:\BQ_Tune\app\src\main\res\values\strings.xml:151:    <string name="malf_flags">Status flags (%d)</string>
+D:\BQ_Tune\app\src\main\res\values\strings.xml:152:    <string name="malf_flags_hint">Internal ECU status bits, not fault codes.</string>
+D:\BQ_Tune\app\src\main\res\values-b+zh+Hans\strings.xml:116:    <string name="rec_unfinished">%.1f MB・没有正常结束，数据仍保留</string>
+D:\BQ_Tune\app\src\main\res\values-b+zh+Hans\strings.xml:133:    <string name="malf_now">目前亮着</string>
+D:\BQ_Tune\app\src\main\res\values-b+zh+Hans\strings.xml:134:    <string name="malf_none">没有故障 ✓</string>
+D:\BQ_Tune\app\src\main\res\values-b+zh+Hans\strings.xml:135:    <string name="malf_seen">这次连接出现过（%d）</string>
+D:\BQ_Tune\app\src\main\res\values-b+zh+Hans\strings.xml:136:    <string name="malf_first">%1$s　首次 %2$s</string>
+D:\BQ_Tune\app\src\main\res\values-b+zh+Hans\strings.xml:137:    <string name="malf_hint">显示车上电脑回报的故障码。</string>
+D:\BQ_Tune\app\src\main\res\values-b+zh+Hans\strings.xml:138:    <string name="malf_flags">状态标志（%d）</string>
+D:\BQ_Tune\app\src\main\res\values-b+zh+Hans\strings.xml:139:    <string name="malf_flags_hint">车上电脑自己的状态位，不是故障码。</string>
+D:\BQ_Tune\app\src\main\res\values-b+zh+Hant\strings.xml:116:    <string name="rec_unfinished">%.1f MB・沒有正常結束，資料仍保留</string>
+D:\BQ_Tune\app\src\main\res\values-b+zh+Hant\strings.xml:133:    <string name="malf_now">目前亮著</string>
+D:\BQ_Tune\app\src\main\res\values-b+zh+Hant\strings.xml:134:    <string name="malf_none">沒有故障 ✓</string>
+D:\BQ_Tune\app\src\main\res\values-b+zh+Hant\strings.xml:135:    <string name="malf_seen">這次連線出現過（%d）</string>
+D:\BQ_Tune\app\src\main\res\values-b+zh+Hant\strings.xml:136:    <string name="malf_first">%1$s　首次 %2$s</string>
+D:\BQ_Tune\app\src\main\res\values-b+zh+Hant\strings.xml:137:    <string name="malf_hint">顯示車上電腦回報的故障碼。</string>
+D:\BQ_Tune\app\src\main\res\values-b+zh+Hant\strings.xml:138:    <string name="malf_flags">狀態旗標（%d）</string>
+D:\BQ_Tune\app\src\main\res\values-b+zh+Hant\strings.xml:139:    <string name="malf_flags_hint">車上電腦自己的狀態位元，不是故障碼。</string>
+D:\BQ_Tune\app\src\main\res\values-ja\strings.xml:116:    <string name="rec_unfinished">%.1f MB・正常に終了していません（データは保持）</string>
+D:\BQ_Tune\app\src\main\res\values-ja\strings.xml:133:    <string name="malf_now">現在点灯中</string>
+D:\BQ_Tune\app\src\main\res\values-ja\strings.xml:134:    <string name="malf_none">故障なし ✓</string>
+D:\BQ_Tune\app\src\main\res\values-ja\strings.xml:135:    <string name="malf_seen">今回の接続で発生（%d）</string>
+D:\BQ_Tune\app\src\main\res\values-ja\strings.xml:136:    <string name="malf_first">%1$s　初回 %2$s</string>
+D:\BQ_Tune\app\src\main\res\values-ja\strings.xml:137:    <string name="malf_hint">バイクの ECU が報告した故障コードを表示します。</string>
+D:\BQ_Tune\app\src\main\res\values-ja\strings.xml:138:    <string name="malf_flags">状態フラグ（%d）</string>
+D:\BQ_Tune\app\src\main\res\values-ja\strings.xml:139:    <string name="malf_flags_hint">ECU 内部の状態ビットで、故障コードではありません。</string>
+D:\BQ_Tune\app\src\main\res\values-vi\strings.xml:128:    <string name="rec_unfinished">%.1f MB · Not closed properly, data kept</string>
+D:\BQ_Tune\app\src\main\res\values-vi\strings.xml:146:    <string name="malf_now">Lỗi hiện tại</string>
+D:\BQ_Tune\app\src\main\res\values-vi\strings.xml:147:    <string name="malf_none">Không có lỗi ✓</string>
+D:\BQ_Tune\app\src\main\res\values-vi\strings.xml:148:    <string name="malf_seen">Lỗi ghi nhận trong phiên (%d)</string>
+D:\BQ_Tune\app\src\main\res\values-vi\strings.xml:149:    <string name="malf_first">%1$s · lần đầu %2$s</string>
+D:\BQ_Tune\app\src\main\res\values-vi\strings.xml:150:    <string name="malf_hint">Mã lỗi được báo từ ECU của xe.</string>
+D:\BQ_Tune\app\src\main\res\values-vi\strings.xml:151:    <string name="malf_flags">Cờ trạng thái (%d)</string>
+D:\BQ_Tune\app\src\main\res\values-vi\strings.xml:152:    <string name="malf_flags_hint">Các bit trạng thái nội bộ của ECU, không phải mã lỗi.</string>

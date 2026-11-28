@@ -1,0 +1,348 @@
+﻿=== TUNEPAGE DONG 250-530 ===
+}
+
+private fun langTag() = when (Strings.lang) { Strings.Lang.VI -> "vi-VN"; Strings.Lang.ZH_HANT -> "zh-TW"; Strings.Lang.ZH_HANS -> "zh-CN"; Strings.Lang.JA -> "ja-JP"; else -> "en-US" }
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun TuneEditor(work: Tuning.Work) {
+    var mode by remember { mutableStateOf(0) } // 0 = Tiêu Chuẩn, 1 = Lite, 2 = Nâng Cao, 3 = Tất Cả
+    var item by remember { mutableStateOf<CalItems.Item?>(null) }; val navKey by AiNavBridge.targetItemKey; LaunchedEffect(navKey) { val k = navKey; if (k != null) { val found = (CalItems.items(0) + CalItems.items(1) + CalItems.items(2)).find { it.key == k }; if (found != null) { mode = 0; item = found }; AiNavBridge.targetItemKey.value = null } }
+    val host = rememberRxCalHost(work)
+    val isVi = Strings.lang == Strings.Lang.VI
+    Column(Modifier.fillMaxSize()) {
+        Row(Modifier.padding(horizontal = 10.dp, vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            Tool(if (isVi) "Tiêu Chuẩn" else "Standard", true, on = mode == 0) { mode = 0; item = null }
+            Tool("Lite", true, on = mode == 1) { mode = 1; item = null }
+            Tool(if (isVi) "Nâng Cao" else "Advanced", true, on = mode == 2) { mode = 2; item = null }
+            Tool(if (isVi) "Tất Cả" else "All", true, on = mode == 3) { mode = 3; item = null }; val inf = rememberInfiniteTransition(); val shift by inf.animateFloat(-150f, 350f, infiniteRepeatable(tween(2000, easing = LinearEasing))); Box(Modifier.background(Brush.linearGradient(listOf(Color(0xFF00F5D4), Color(0xFF3B82F6), Color(0xFFA855F7), Color(0xFFF43F5E), Color(0xFFFACC15), Color(0xFF00F5D4)), start = Offset(shift, 0f), end = Offset(shift + 180f, 60f)), RoundedCornerShape(10.dp)).padding(2.dp)) { Tool("AI Auto-Tune", true, on = mode == 4) { mode = 4; item = null } }
+        }
+        Box(Modifier.weight(1f)) {
+            val it = item
+            when {
+                mode == 4 -> AiSmartAutoTuneScreen(work); mode == 3 -> TablesEditor(work, null, null)
+                it != null -> xb.calui.CalPage(host, it, rxCalColors()) { item = null }
+                mode == 0 -> StandardCalGridMenu(work, host) { picked -> item = picked }
+                mode == 1 -> LiteCalMenu(work, host, onOpenAiTune = { mode = 4; item = null }) { picked -> item = picked }
+                else -> FeatureMenu(work, host) { picked -> item = picked }
+            }
+        }
+    }
+}
+/** 一個功能專頁可以用的表：調校包裡有、ECU 上讀得到。 */
+private fun itemTables(work: Tuning.Work, item: CalItems.Item): List<Int> =
+    item.tables.filter { work.tune.definition(it) != null && work.tune.rows(it) != null && it !in work.unreadable }
+
+/** 功能選單（XTune 的調校選單：群組 → 項目）。 */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable private fun FeatureMenu(work: Tuning.Work, host: xb.calui.CalHost, onPick: (CalItems.Item) -> Unit) { FeatureTreeMenu(work, langTag(), onPick) }
+
+/**
+ * 表編輯器。[item]＝null 是「全部表」（依群組列出全部、可以選表）；有值就只在這個功能專頁的幾張表之間切換（XTune 的分頁）。
+ */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+internal fun TablesEditor(work: Tuning.Work, item: CalItems.Item?, onBack: (() -> Unit)?, ids: List<Int>? = null, topExtra: (@Composable () -> Unit)? = null) {
+    val repo = LocalRepo.current
+    val tuning = repo.tuning
+    val tune = work.tune
+    val rev by tuning.revision.collectAsState()
+    val states by work.live.states.collectAsState()
+    // 鎖著等重讀的表（清除學習值之後）：復原可能動到它們，先不給按
+    val held by work.live.held.collectAsState()
+    val scope = rememberCoroutineScope()
+    val lang = langTag()
+    var showAll by remember { mutableStateOf(repo.platform.kv.getBoolean("tuneShowAll", false)) }
+    val groups = remember(rev, showAll, lang) { TableList.groups(tune, work.opened.labels, lang, showAll, "") { it.absId !in work.unreadable } }
+    val order = remember(groups, item, ids) { ids ?: item?.let { itemTables(work, it) } ?: groups.flatMap { g -> g.tables.map { it.def.absId } } }
+    var selTable by remember(item, ids) { mutableStateOf(order.firstOrNull() ?: 1) }
+    val def = tune.definition(selTable) ?: tune.definition(order.firstOrNull() ?: -1)
+    var sel by remember(selTable) { mutableStateOf(Sel(0, 0, 0, 0)) }
+    var range by remember { mutableStateOf(false) }
+    var msg by remember(selTable) { mutableStateOf<String?>(null) }
+    var picking by remember { mutableStateOf(false) }
+    var dialog by remember { mutableStateOf<String?>(null) }   // "set" "mul" "step" "restore" "stop"
+    if (def == null) { Text(stringResource(R.string.tune_no_tables), modifier = Modifier.padding(16.dp)); return }
+    val title = work.opened.labels.shortName(def.absId, lang) ?: def.name
+    val writable = work.live.writable(def.absId)
+    val rows = tune.rows(def.absId)!!
+
+    fun done(r: EditResult, what: String) {
+        when (r) {
+            is EditResult.Done -> { if (r.changed > 0) tuning.edited(def.absId); msg = Strings.get(R.string.tune_edit_done, what, r.changed) }
+            is EditResult.Refused -> msg = Strings.get(R.string.tune_edit_refused, what, r.reason)
+        }
+    }
+    val stepKey = CalStep.key(def)
+    val step = repo.platform.kv.getString(stepKey, null)?.toDoubleOrNull()?.takeIf { it > 0 } ?: CalStep.default(def.absId)
+
+    Column(Modifier.fillMaxSize().padding(horizontal = 10.dp, vertical = 6.dp)) {
+        val at = order.indexOf(def.absId)
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+            if (onBack != null) TextButton(onClick = onBack, contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 4.dp)) { Text("←", fontSize = 18.sp, fontWeight = FontWeight.Bold) }
+            if (order.size > 1) TextButton(enabled = at > 0, onClick = { selTable = order[at - 1] }, contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 4.dp)) { Text("‹", fontSize = 20.sp) }
+            Row(Modifier.weight(1f).clickable(enabled = item == null && ids == null) { picking = true }, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) { Text(title, fontWeight = FontWeight.SemiBold, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false)); if (def.unit.isNotBlank() && def.unit != "NA") Text("(${def.unit})", color = RxColors.muted, fontSize = 11.5.sp, maxLines = 1); LiveBadge(states[def.absId], writable, rows.indices.any { r -> rows[r].indices.any { c -> tune.isCellModified(def.absId, r, c) } }) }
+            if (order.size > 1) TextButton(enabled = at in 0 until order.size - 1, onClick = { selTable = order[at + 1] }, contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 4.dp)) { Text("›", fontSize = 20.sp) }
+        }
+
+        topExtra?.invoke()
+        // 格子（或開關、位元選項）
+        val raw0 = rows[0][0]
+        Box(Modifier.weight(1f, fill = false).heightIn(min = if (onBack == null && ids != null) 250.dp else 120.dp).fillMaxWidth().padding(vertical = 4.dp)) {
+            when {
+                def.mark == "Option" && def.kind == TableKind.D1 -> Column(Modifier.verticalScroll(rememberScrollState())) {
+                    def.optionBits.split('-').forEachIndexed { bit, name ->
+                        if (name.isBlank() || name == "_") return@forEachIndexed
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Checkbox(checked = (raw0 shr bit) and 1L == 1L, enabled = writable, onCheckedChange = { on ->
+                                done(tune.setRaw(def.absId, Cell(0, 0), if (on) raw0 or (1L shl bit) else raw0 and (1L shl bit).inv()), name)
+                            })
+                            Text(name, fontSize = 13.sp)
+                        }
+                    }
+                }
+                def.adjustDisabled && def.kind == TableKind.D1 -> Row(verticalAlignment = Alignment.CenterVertically) {
+                    Switch(checked = raw0 != 0L, enabled = writable, onCheckedChange = { on -> done(tune.setRaw(def.absId, Cell(0, 0), if (on) 1 else 0), title) })
+                    Spacer(Modifier.width(10.dp))
+                    Text(stringResource(if (raw0 != 0L) R.string.tune_on else R.string.tune_off), fontSize = 14.sp)
+                }
+                else -> TuneGrid(tune, def, rev, sel, onSelect = { sel = it }, onLongPress = { r, c -> if (!sel.has(r, c)) sel = Sel(r, c, r, c); dialog = "set" }) { r, c ->
+                    sel = if (range) Sel(sel.r0, sel.c0, r, c) else Sel(r, c, r, c)
+                }
+            }
+        }
+        // 選取資訊與訊息
+        val selText = remember(rev, sel, def.absId) {
+            if (sel.bottom >= rows.size || sel.right >= rows[0].size) "" else {
+                val raw = rows[sel.r1][sel.c1]
+                (if (sel.count > 1) Strings.get(R.string.tune_sel_count, sel.count) + " · " else "") + cellText(def, raw) + " (raw $raw)"
+            }
+        }
+        Text(msg ?: selText, color = if (msg != null) RxColors.text else RxColors.muted, fontSize = 11.5.sp, maxLines = 2)
+
+        // 工具列（照 XTune 油圖頁）
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            if (!(def.adjustDisabled && def.kind == TableKind.D1) && def.gain != 0f) {
+                // 步進：直接打數字（每張表各自記住，同 XTune），－／＋ 加減這麼多
+                Tool("−", writable) { done(tune.adjust(def.absId, sel.cells(), AdjustOp.Add, -step), "−" + fmtNum(step)) }
+                StepField(stepKey, fmtNum(step)) { v -> repo.platform.kv.putString(stepKey, v.toString()); tuning.revision.value++ }
+                Tool("＋", writable) { done(tune.adjust(def.absId, sel.cells(), AdjustOp.Add, step), "＋" + fmtNum(step)) }
+                Tool("×", writable) { dialog = "mul" }
+                Tool("＝", writable) { dialog = "set" }
+                if (def.kind != TableKind.D1) {
+                    Tool(if (Strings.lang == Strings.Lang.VI) "Làm mượt" else "SMOOTH", writable) { done(tune.smooth(def.absId, sel.cells()), "SMOOTH") }
+                    Tool(if (Strings.lang == Strings.Lang.VI) "Tuyến tính" else "LINEAR", writable) { done(tune.linear(def.absId, sel.cells()), "LINEAR") }
+                    Tool(stringResource(R.string.tune_range), true, on = range) { range = !range }
+                }
+            }
+            Tool(stringResource(R.string.tune_undo), tune.canUndo && held.isEmpty()) { tune.undo()?.let { id -> tuning.edited(id); msg = Strings.get(R.string.tune_undone) } }
+            Tool(stringResource(R.string.tune_read_all), writable || def.absId in held) {
+                scope.launch {
+                    msg = runCatching { tuning.readTable(def.absId) }.fold(
+                        { ch -> Strings.get(if (ch) R.string.tune_read_changed else R.string.tune_read_same) },
+                        { Strings.get(R.string.tune_read_failed, it.message ?: "") })
+                }
+            }
+            Tool(stringResource(R.string.tune_write_all), writable) { scope.launch { tuning.writeTable(def.absId); msg = Strings.get(R.string.tune_write_sent) } }
+            if (item == null && ids == null) Tool(stringResource(if (showAll) R.string.tune_hide_advanced else R.string.tune_show_advanced), true) {
+                showAll = !showAll; repo.platform.kv.putBoolean("tuneShowAll", showAll)
+            }
+            // 嵌在功能專頁裡的表格只管這幾張表；還原整份、結束調校留在「全部表」
+            if (ids == null) {
+                Tool(stringResource(R.string.tune_restore), true) { dialog = "restore" }
+                Tool(stringResource(R.string.tune_stop), true) { dialog = "stop" }
+            }
+        }
+    }
+
+    if (picking) TunePicker(groups, { selTable = it; picking = false }) { picking = false }
+    when (dialog) {
+        "mul" -> NumberDialog(stringResource(R.string.tune_mul_title), repo.platform.kv.getString("tuneMul", "1.05") ?: "1.05", { v ->
+            repo.platform.kv.putString("tuneMul", fmtNum(v)); done(tune.adjust(def.absId, sel.cells(), AdjustOp.Multiply, v), "×" + fmtNum(v)); dialog = null
+        }) { dialog = null }
+        "set" -> NumberDialog(stringResource(R.string.tune_set_title), if (sel.bottom < rows.size && sel.right < rows[0].size) cellText(def, rows[sel.r1][sel.c1]) else "", { v ->
+            done(tune.adjust(def.absId, sel.cells(), AdjustOp.Set, v), "＝" + fmtNum(v)); dialog = null
+        }) { dialog = null }
+        "restore" -> Confirm(stringResource(R.string.tune_restore), stringResource(R.string.tune_restore_confirm, work.backup?.name ?: "—"), {
+            dialog = null; scope.launch {
+                val r = tuning.restore()
+                msg = when {
+                    r == null -> ""
+                    r.ok -> Strings.get(R.string.tune_restored, r.restored.size)
+                    else -> Strings.get(R.string.tune_restore_failed, r.restored.size, r.failed.size, r.failed.entries.take(3).joinToString { "#${it.key} ${it.value}" })
+                }
+            }
+        }) { dialog = null }
+        "stop" -> Confirm(stringResource(R.string.tune_stop), stringResource(R.string.tune_stop_confirm), { dialog = null; tuning.stop() }) { dialog = null }
+    }
+}
+
+@Composable
+private fun LiveBadge(st: LiveTuning.TableState?, writable: Boolean, modified: Boolean) {
+    val (icon, color) = when {
+        !writable && st !is LiveTuning.TableState.Refused -> "✕" to RxColors.muted
+        !modified && st !is LiveTuning.TableState.Refused -> "✓" to Color(0xFF2ECC71)
+        st == null || st == LiveTuning.TableState.Synced -> "✓" to Color(0xFF2ECC71)
+        st == LiveTuning.TableState.Pending || st == LiveTuning.TableState.Writing -> "●" to Color(0xFFF1C40F)
+        st is LiveTuning.TableState.Refused || st is LiveTuning.TableState.Mismatch || st is LiveTuning.TableState.OutOfRange || st is LiveTuning.TableState.Failed -> "✕" to Color(0xFFE74C3C)
+        else -> "" to RxColors.muted
+    }
+    if (icon.isNotEmpty()) Text(icon, color = color, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+}
+
+/** 格子：XTune 那種熱度色、軸、準星。點格子選取；開「範圍」再點就拉出一片。 */
+@Composable
+private fun TuneGrid(tune: Tune, def: TableDef, rev: Int, sel: Sel, onSelect: (Sel) -> Unit, onLongPress: (Int, Int) -> Unit = { _, _ -> }, onTap: (Int, Int) -> Unit) {
+    val repo = LocalRepo.current
+    val rows = tune.rows(def.absId)!!
+    val ax = (tune.axisX(def) as? AxisLookup.Found)?.axis
+    val ay = (tune.axisY(def) as? AxisLookup.Found)?.axis
+    val nx = minOf(tune.effectiveColumns(def), def.storedColumns)
+    val ny = minOf(tune.effectiveRows(def), def.storedRows)
+    val phys = remember(rev, def.absId) { Array(ny) { r -> DoubleArray(nx) { c -> Convert.rawToPhysical(def, rows[r][c]) } } }
+    val lo = phys.minOf { it.min() }; val hi = phys.maxOf { it.max() }
+
+    val live by repo.live.collectAsState()
+    val vars = Scope.vars(def)
+    val px = vars?.first?.let { v -> live?.v(v) }?.let { v -> ax?.let { Scope.locate(v, it.values.copyOf(nx)) } }
+    val py = vars?.second?.let { v -> live?.v(v) }?.let { v -> ay?.let { Scope.locate(v, it.values.copyOf(ny)) } }
+
+    val cw = 50.dp; val ch = 28.dp; val head = 48.dp; var lockScroll by remember { mutableStateOf(false) }
+    Box(Modifier.fillMaxSize().verticalScroll(rememberScrollState(), enabled = !lockScroll).horizontalScroll(rememberScrollState(), enabled = !lockScroll)) {
+        Box {
+            Column {
+                if (ax != null || nx > 1) Row {
+                    val xTag = (ax?.name ?: def.scaleX).substringBefore('_').takeIf { it.isNotBlank() && it != "NA" } ?: ""
+                    val yTag = if (ay != null || ny > 1) ((ay?.name ?: def.scaleY).substringBefore('_').takeIf { it.isNotBlank() && it != "NA" } ?: "") else ""
+                    val cornerLabel = when {
+                        yTag.isNotEmpty() && xTag.isNotEmpty() -> "$yTag/$xTag"
+                        yTag.isNotEmpty() -> yTag
+                        else -> xTag
+                    }
+                    Box(Modifier.size(head, ch).background(RxColors.card).border(0.5.dp, RxColors.line), contentAlignment = Alignment.Center) {
+                        if (cornerLabel.isNotEmpty()) Text(cornerLabel, fontSize = 9.5.sp, color = RxColors.brand, fontWeight = FontWeight.Bold, maxLines = 1)
+                    }
+                    for (x in 0 until nx) GridCell(ax?.values?.getOrNull(x)?.let(::fmtAxis) ?: "${x + 1}", cw, ch, RxColors.card, RxColors.muted, bold = px?.nearest == x) { onSelect(Sel(0, x, ny - 1, x)) }
+                }
+                for (y in 0 until ny) Row {
+                    if (ay != null || ny > 1) GridCell(ay?.values?.getOrNull(y)?.let(::fmtAxis) ?: "${y + 1}", head, ch, RxColors.card, RxColors.muted, bold = py?.nearest == y) { onSelect(Sel(y, 0, y, nx - 1)) } else if (ax != null || nx > 1) GridCell(def.unit.takeIf { it.isNotBlank() && it != "NA" } ?: "-", head, ch, RxColors.card, RxColors.muted) { onSelect(Sel(y, 0, y, nx - 1)) }
+                    for (x in 0 until nx) {
+                        val f = if (hi > lo) ((phys[y][x] - lo) / (hi - lo)).toFloat() else 0.5f
+                        val mod = tune.isCellModified(def.absId, y, x)
+                        val selected = sel.has(y, x)
+                        DataCell(cellText(def, rows[y][x]), cw, ch, if (selected) RxColors.brand else heat(f), if (selected) Color.White else RxColors.text, bold = mod, outline = (px != null || py != null) && (px == null || px.nearest == x) && (py == null || py.nearest == y), onTap = { onTap(y, x) }, onLongPress = { onLongPress(y, x) }, onLockScroll = { lockScroll = it }, onDragSelect = { dr, dc -> val tr = (y + dr).coerceIn(0, ny - 1); val tc = (x + dc).coerceIn(0, nx - 1); onSelect(Sel(y, x, tr, tc)) })
+                    }
+                }
+            }
+            if (px != null || py != null) Canvas(Modifier.matchParentSize()) {
+                val cwPx = cw.toPx(); val chPx = ch.toPx(); val headPx = if (ay != null || ny > 1 || ax != null || nx > 1) head.toPx() else 0f
+                val top = if (ax != null || nx > 1) chPx else 0f
+                val cx = px?.let { headPx + (it.pos * cwPx).toFloat() }
+                val cy = py?.let { top + (it.pos * chPx).toFloat() }
+                val c = Color(0xFFFF3B30)
+                if (cx != null) drawLine(c, Offset(cx, top), Offset(cx, size.height), strokeWidth = 2.dp.toPx())
+                if (cy != null) drawLine(c, Offset(headPx, cy), Offset(size.width, cy), strokeWidth = 2.dp.toPx())
+                if (cx != null && cy != null) drawCircle(c, radius = 6.dp.toPx(), center = Offset(cx, cy), style = Stroke(2.dp.toPx()))
+            }
+        }
+    }
+}
+
+@Composable
+private fun DataCell(text: String, w: Dp, h: Dp, bg: Color, fg: Color, bold: Boolean, outline: Boolean, onTap: () -> Unit, onLongPress: () -> Unit, onLockScroll: (Boolean) -> Unit = {}, onDragSelect: (Int, Int) -> Unit) {
+    val curTap by rememberUpdatedState(onTap)
+    val curLong by rememberUpdatedState(onLongPress)
+    val curDrag by rememberUpdatedState(onDragSelect)
+    val curLock by rememberUpdatedState(onLockScroll)
+    Box(
+        Modifier.size(w, h).background(bg).border(if (outline) 2.dp else 0.5.dp, if (outline) Color(0xFFFF3B30) else RxColors.line)
+            .pointerInput(w, h) {
+                val cwPx = w.toPx().coerceAtLeast(1f); val chPx = h.toPx().coerceAtLeast(1f)
+                val slop = viewConfiguration.touchSlop * 2f
+                awaitEachGesture {
+                    val down = awaitFirstDown(requireUnconsumed = false)
+                    var moved = false
+                    var firedLong = false
+                    val startMs = rx.session.WallClock.nowMs()
+                    while (true) {
+                        val ev = withTimeoutOrNull(60L) { awaitPointerEvent() }
+                        if (ev == null) {
+                            if (!moved && !firedLong && rx.session.WallClock.nowMs() - startMs >= 650L) {
+                                firedLong = true
+                                curLong()
+                            }
+                            continue
+                        }
+                        val c = ev.changes.firstOrNull { it.id == down.id } ?: break
+                        if (!c.pressed) {
+                            if (!moved && !firedLong) curTap()
+                            curLock(false)
+                            break
+                        }
+                        val dx = c.position.x - down.position.x
+                        val dy = c.position.y - down.position.y
+                        if (!moved && kotlin.math.hypot(dx, dy) > slop) {
+                            moved = true
+                            if (firedLong || rx.session.WallClock.nowMs() - startMs >= 250L) {
+
+=== FEATURE_TREE (60 DONG DAU) ===
+package io.github.xeno_hf.rex.ui
+
+import androidx.compose.foundation.*
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.*
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.*
+import io.github.xeno_hf.rex.Tuning
+import xb.calui.*
+import xb.tune.*
+
+private val GROUP_VI_NAMES: Map<String, Pair<String, String>> = mapOf(
+    "Fuel_Cal" to ("Hiệu chỉnh nhiên liệu" to "Fuel Calibration"),
+    "Warm_Up_Cal" to ("Bù xăng làm nóng" to "Warm-Up Fuel Comp"),
+    "Acc_Fuel" to ("Bù nhiên liệu khi tăng tốc" to "Accel Enrichment"),
+    "Target_AFR" to ("Mục tiêu AFR" to "Target AFR"),
+    "Closed_Loop_Fuel" to ("Vòng kín cảm biến Oxy" to "Closed-Loop O2"),
+    "Dec_Fuel" to ("Giảm ga & Cắt xăng" to "Decel Fuel Cut"),
+    "Start_Cal" to ("Hiệu chuẩn khởi động" to "Cranking / Start Cal"),
+    "Dec_Fuel_Cut" to ("Ngắt xăng giảm tốc" to "Overrun Fuel Cut"),
+    "Inj_Angle" to ("Góc phun xăng" to "Injection Timing"),
+    "Transient_Fuel" to ("Điều khiển nhiên liệu tức thời" to "Transient Fuel"),
+    "SA_Cal" to ("Góc đánh lửa" to "Ignition Spark Angle"),
+    "RPM_Limiter" to ("Giới hạn vòng tua" to "RPM Limiter"),
+    "Idle_Settings" to ("Cài đặt cầm chừng" to "Idle Control"),
+    "P_Atm_Cal" to ("Bù áp suất khí quyển" to "Baro Pressure Comp"),
+    "Gear_Settings" to ("Tỷ số truyền & Cấp số" to "Gear Ratio Settings"),
+    "QS_Settings" to ("Sang số nhanh" to "Quick Shifter"),
+    "Engine_Brake" to ("Phanh động cơ" to "Engine Brake"),
+    "TCS_Cal" to ("Kiểm soát lực kéo" to "Traction Control (TCS)"),
+    "Launch_Control" to ("Hỗ trợ xuất phát" to "Launch Control"),
+    "Pit_Limiter" to ("Giới hạn tốc độ Pit" to "Pit Lane Limiter"),
+    "Dual_Injection" to ("Kim phun kép" to "Dual Injector"),
+    "NOS_Settings" to ("Cài đặt NOS" to "NOS Control"),
+    "BackFire" to ("Hiệu ứng nổ pô" to "Backfire / Pops & Bangs"),
+    "Sys_Cal" to ("Cấu hình hệ thống" to "System Config"),
+    "Diag_Cal" to ("Chẩn đoán & Cảm biến" to "Sensor Diagnostics"),
+    "Rollover_Switch" to ("Cảm biến góc nghiêng" to "Bank Angle / Rollover"),
+    "E_suspension" to ("Phuộc điện tử" to "E-Suspension"),
+    "APP_Adjust" to ("Tay ga điện tử" to "Throttle-by-Wire (APP)"),
+    "Mode_Adjust" to ("Chế độ lái" to "Riding Modes"),
+    "Turbo_Cal" to ("Điều khiển Turbo" to "Turbo Control"),
+    "VIM_Settings" to ("Biến thiên cổ hút" to "Variable Intake (VIM)"),
+    "Wheelie_Cal" to ("Chống bốc đầu" to "Wheelie Control"),
+    "Realtime_Power" to ("Công suất thời gian thực" to "Realtime Power"),
+    "R_Button_Settings" to ("Nút bấm chức năng" to "Function Buttons"),
+    "EXUP_Settings" to ("Van pô biến thiên" to "EXUP Exhaust Valve"),
+    "FuelPress_Comp" to ("Bù áp suất xăng" to "Fuel Pressure Comp")
+)
+
+internal fun viGroupLabel(raw: String): String = 
+    GROUP_VI_NAMES.entries.firstOrNull { it.key.equals(raw, true) }?.value?.let { if (Strings.lang == Strings.Lang.VI) it.first else it.second } ?: raw
+@OptIn(ExperimentalLayoutApi::class, ExperimentalFoundationApi::class)
+@Composable

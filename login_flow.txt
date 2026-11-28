@@ -1,0 +1,930 @@
+﻿
+  rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:788:    /** 調校用：這條連線讀到的型號（同 [readVehicle]，讀過就不再讀）。 */
+  rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:789:    /** 這條連線上 ECU 的型號。[fresh]＝不用快取、一定重讀（開始調校時）。 */
+> rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:790:    internal suspend fun vehicleOf(s: Session, fresh: Boolean = false): Map<String, String> = 
+readVehicle(s, fresh)
+  rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:791:
+  rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:792:    private suspend fun readVehicle(s: Session, fresh: Boolean = false): Map<String, String> {
+  rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:793:        // 快取綁連線代號：Session 物件會跨好幾條 TCP 連線，重連後可能是另一台 ECU
+  rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:794:        if (!fresh && vehicleInfoFor?.let { it.first === s && it.second == s.generation } == 
+true) vehicleInfo?.let { return it }
+  rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:795:        val gen = s.generation
+  rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:796:        val out = LinkedHashMap<String, String>()
+  rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:797:        kotlinx.coroutines.withTimeoutOrNull(5_000) { s.loggedIn.first { it } }
+  rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:798:        for ((sub, key) in listOf(6 to rx.session.XblPack.INFO_V, 8 to 
+rx.session.XblPack.INFO_C, 9 to rx.session.XblPack.INFO_A)) {
+  rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Tuning.kt:124:                    ?: run { _state.value = 
+State.Failed(Strings.get(R.string.tune_err_login)); return@launch }
+  rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Tuning.kt:125:                gen = s.generation
+> rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Tuning.kt:126:                val info = repo.vehicleOf(s, fresh = true)
+  rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Tuning.kt:127:                val platform = s.platform.value
+  rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Tuning.kt:128:                val mapType = platform?.let(rx.session.XblPack::mapType)
+  rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Tuning.kt:129:                val tableId = info["Table ID"]
+  rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Tuning.kt:130:                if (mapType == null || tableId == null) { _state.value = State.NoPack(mapType, 
+tableId); return@launch }
+  rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Tuning.kt:131:                val f = packFile(mapType, tableId)
+  rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Tuning.kt:132:                if (!Fs.exists(f)) { _state.value = State.NoPack(mapType, tableId); 
+return@launch }
+  rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Tuning.kt:133:                val opened = withContext(Dispatchers.Default) { unzip(Fs.readBytes(f)).open() }
+  rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Tuning.kt:134:                val tune = opened.tune
+  rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Tuning.kt:236:     * 整段在 [LiveTuning.commandThenRead] 裡跟即時寫入互斥，開在 LiveTuning 的 scope 上：離開頁面也會做完。
+  rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Tuning.kt:237:     */
+> rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Tuning.kt:238:    suspend fun commandThenRead(w: Work, frame: ByteArray, ids: List<Int>, settleMs: Long): 
+LiveTuning.CommandRead {
+  rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Tuning.kt:239:        if (work !== w) return 
+LiveTuning.CommandRead.notSent(Strings.get(R.string.tune_err_dropped))
+  rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Tuning.kt:240:        // 編輯器只在畫面的執行緒改（呼叫的頁面離開了也一樣派回去）
+  rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Tuning.kt:241:        val ui = currentCoroutineContext()[ContinuationInterceptor]!!
+> rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Tuning.kt:242:        val r = w.live.commandThenRead(ids, settleMs, command = {
+  rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Tuning.kt:243:            w.session.calCommand(frame).also { repo.log("Cal command ${frame.joinToString("") 
+{ b -> (b.toInt() and 0xFF).toString(16).padStart(2, '0') }}: ${it ?: "ACK"}") }
+  rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Tuning.kt:244:        }) { id, rows ->
+  rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Tuning.kt:245:            withContext(ui) {
+  rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Tuning.kt:246:                check(w.tune.loadRows(id, rows, undoable = true)) { "ECU rows do not fit the 
+tune" }
+  rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Tuning.kt:247:                revision.value++
+  rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Tuning.kt:248:            }
+  rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Tuning.kt:249:        }
+  rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Tuning.kt:250:        for ((id, why) in r.failed) repo.log("Tuning: table $id not re-read after the command: 
+$why")
+  rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\ui\CalHostRx.kt:93:    }
+  rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\ui\CalHostRx.kt:94:
+> rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\ui\CalHostRx.kt:95:    override suspend fun commandThenRead(index: Int, sub: Int, value: Long, bytes: Int, 
+ids: List<Int>, settleMs: Long): LiveTuning.CommandRead {
+  rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\ui\CalHostRx.kt:96:        if (!online) return LiveTuning.CommandRead.notSent(CalText.get("cal_need_online", 
+lang))
+  rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\ui\CalHostRx.kt:97:        if (!CalCommands.writeAllowed(index, sub, value, bytes)) return 
+LiveTuning.CommandRead.notSent("command not allowed")
+> rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\ui\CalHostRx.kt:98:        return repo.tuning.commandThenRead(work, CalCommands.sdoFrame(index, sub, value, 
+bytes), ids, settleMs)
+  rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\ui\CalHostRx.kt:99:    }
+  rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\ui\CalHostRx.kt:100:
+  rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\ui\CalHostRx.kt:101:    override suspend fun readObject(index: Int, sub: Int): Result<ByteArray> {
+  rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\ui\CalHostRx.kt:102:        if (!online) return 
+Result.failure(IllegalStateException(CalText.get("cal_need_online", lang)))
+  rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\ui\CalHostRx.kt:103:        if (!CalCommands.readAllowed(index, sub)) return 
+Result.failure(IllegalArgumentException("read not allowed"))
+  rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\ui\CalHostRx.kt:104:        return session.readObject(index, sub, block = false).map { it.first }
+  rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\ui\CalHostRx.kt:105:    }
+  rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\ui\CalHostRx.kt:106:
+  rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\ui\More.kt:141:    var busy by remember { mutableStateOf(false) }
+  rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\ui\More.kt:142:    val results = remember { mutableStateListOf<Pair<String, 
+androidx.compose.ui.graphics.Color>>() }
+> rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\ui\More.kt:143:    fun read(i: Int, sb: Int, blk: Boolean = block) {
+  rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\ui\More.kt:144:        if (busy) return
+  rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\ui\More.kt:145:        busy = true
+  rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\ui\More.kt:146:        scope.launch {
+  rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\ui\More.kt:147:            val r = s.readObject(i, sb, blk)
+  rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\ui\More.kt:148:            val head = "0x${i.hex(4)}/$sb"
+  rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\ui\More.kt:149:            results.add(0, r.fold(
+  rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\ui\More.kt:150:                { (d, note) ->
+  rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\ui\More.kt:151:                    val ascii = CharArray(d.size) { k -> d[k].toInt().let { c -> if (c in 
+32..126) c.toChar() else '·' } }.concatToString()
+  rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\ui\More.kt:168:        OutlinedButton(enabled = !busy, onClick = {
+  rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\ui\More.kt:169:            val i = idx.removePrefix("0x").toIntOrNull(16); val sb = sub.toIntOrNull()
+> rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\ui\More.kt:170:            if (i != null && sb != null && i in 0..0xFFFF && sb in 0..255) read(i, sb)
+  rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\ui\More.kt:171:        }) { Text(stringResource(if (busy) R.string.diag_reading else R.string.diag_read)) }
+  rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\ui\More.kt:172:    }
+  rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\ui\More.kt:173:    androidx.compose.foundation.layout.FlowRow {
+  rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\ui\More.kt:174:        listOf(stringResource(R.string.diag_dev_name) to 0x1008, 
+stringResource(R.string.diag_hw) to 0x1009, stringResource(R.string.diag_sw) to 0x100A).forEach { (n, i) ->
+> rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\ui\More.kt:175:            OutlinedButton(enabled = !busy, onClick = { read(i, 0) }, modifier = 
+Modifier.padding(end = 4.dp)) { Text(n, fontSize = 12.sp) }
+  rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\ui\More.kt:176:        }
+  rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\ui\More.kt:177:    }
+  rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\ui\More.kt:178:    results.take(12).forEach { (t, c) -> Mono(t, c, 11) }
+  rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\ui\More.kt:179:}
+  rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\ui\More.kt:180:
+  rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\ui\More.kt:181:@Composable
+  rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\ui\More.kt:182:private fun SwitchRow(text: String, checked: Boolean, onChange: (Boolean) -> Unit) {
+  rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\ui\More.kt:183:    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+  rx-protocol\src\commonMain\kotlin\rx\protocol\Rpc.kt:44:
+  rx-protocol\src\commonMain\kotlin\rx\protocol\Rpc.kt:45:    /** 小讀＝SDO initiate upload `[0x40, addrLE16, sub]`。實車對試過的位址回 Abort；讀表用 [SdoUpload] 區塊路徑。 */
+> rx-protocol\src\commonMain\kotlin\rx\protocol\Rpc.kt:46:    fun smallRead(addr: Int, sub: Int = 0, flags: Int = 0x40): Frame =
+  rx-protocol\src\commonMain\kotlin\rx\protocol\Rpc.kt:47:        Frame(rpcId, byteArrayOf(flags.toByte(), addr.toByte(), (addr ushr 8).toByte(), sub.toByte()))
+  rx-protocol\src\commonMain\kotlin\rx\protocol\Rpc.kt:48:
+  rx-protocol\src\commonMain\kotlin\rx\protocol\Rpc.kt:49:    /** 小寫 ≤4B：`[((4−n)<<2)|(flags<<5)|3, addrLE16, sub, valueLE…]`，DLC 固定 8。 */
+  rx-protocol\src\commonMain\kotlin\rx\protocol\Rpc.kt:50:    fun smallWrite(addr: Int, sub: Int, value: Long, nBytes: Int, flags: Int = 1): Frame {
+  rx-protocol\src\commonMain\kotlin\rx\protocol\Rpc.kt:51:        require(nBytes in 1..4)
+  rx-protocol\src\commonMain\kotlin\rx\protocol\Rpc.kt:52:        require(addr in 0..0xFFFF && sub in 0..0xFF)
+  rx-protocol\src\commonMain\kotlin\rx\protocol\Rpc.kt:53:        require(value >= 0 && value < (1L shl (8 * nBytes))) { "value $value exceeds $nBytes bytes" }
+  rx-protocol\src\commonMain\kotlin\rx\protocol\Rpc.kt:54:        val d = ByteArray(8)
+  rx-protocol\src\commonMain\kotlin\rx\protocol\SdoPort.kt:7:interface SdoPort {
+  rx-protocol\src\commonMain\kotlin\rx\protocol\SdoPort.kt:8:    /** 讀一個物件。[block]＝true 走區塊讀（XTune 讀表的方式）。ECU abort 丟 [SdoAbortException]，逾時丟 [IOException]。 */
+> rx-protocol\src\commonMain\kotlin\rx\protocol\SdoPort.kt:9:    suspend fun read(index: Int, sub: Int, block: Boolean = true): ByteArray
+  rx-protocol\src\commonMain\kotlin\rx\protocol\SdoPort.kt:10:    /** 寫一個物件：4 bytes 以內 expedited，其餘區塊寫入（[SdoDownload]）。不自動讀回。 */
+  rx-protocol\src\commonMain\kotlin\rx\protocol\SdoPort.kt:11:    suspend fun write(index: Int, sub: Int, data: ByteArray)
+  rx-protocol\src\commonMain\kotlin\rx\protocol\SdoPort.kt:12:}
+  rx-protocol\src\commonMain\kotlin\rx\protocol\SdoPort.kt:13:
+  rx-protocol\src\commonMain\kotlin\rx\protocol\SdoPort.kt:14:class SdoAbortException(val abort: Sdo.Abort) : IOException(abort.toString())
+  rx-protocol\src\jvmMain\kotlin\rx\protocol\Replay.kt:16:        val bytes = file.readBytes()
+  rx-protocol\src\jvmMain\kotlin\rx\protocol\Replay.kt:17:        if (bytes.size >= RxRaw.MAGIC.size && 
+bytes.copyOf(RxRaw.MAGIC.size).contentEquals(RxRaw.MAGIC)) {
+> rx-protocol\src\jvmMain\kotlin\rx\protocol\Replay.kt:18:            return RxRaw.read(bytes.inputStream()).filter { it.dir == RxRaw.DIR_RX }.map { 
+Timed(it.tNanos, it.frame) }.toList()
+  rx-protocol\src\jvmMain\kotlin\rx\protocol\Replay.kt:19:        }
+  rx-protocol\src\jvmMain\kotlin\rx\protocol\Replay.kt:20:        chunkedCapture(bytes)?.let { return it }
+  rx-protocol\src\jvmMain\kotlin\rx\protocol\Replay.kt:21:        return FrameParser.parseAll(bytes).first.mapIndexed { i, f -> Timed(i * fallbackFrameNanos, f) }
+  rx-protocol\src\jvmMain\kotlin\rx\protocol\Replay.kt:22:    }
+  rx-protocol\src\jvmMain\kotlin\rx\protocol\Replay.kt:23:
+  rx-protocol\src\jvmMain\kotlin\rx\protocol\Replay.kt:24:    /** 嘗試以 `[u32 ms][u16 len][chunk]` 解讀；結構對不上就回 null。 */
+  rx-protocol\src\jvmMain\kotlin\rx\protocol\Replay.kt:25:    private fun chunkedCapture(b: ByteArray): List<Timed>? {
+  rx-protocol\src\jvmMain\kotlin\rx\protocol\Replay.kt:26:        if (b.size < 6 || (b[0] == 0xF8.toByte() && b[1] == 0x01.toByte())) return null
+  rx-protocol\src\jvmMain\kotlin\rx\protocol\RxRawIo.kt:17:
+  rx-protocol\src\jvmMain\kotlin\rx\protocol\RxRawIo.kt:18:/** 逐筆讀回；幀會重新驗 CHK（壞記錄拋例外，而不是靜默跳過）。 */
+> rx-protocol\src\jvmMain\kotlin\rx\protocol\RxRawIo.kt:19:fun RxRaw.read(input: InputStream): Sequence<RxRaw.Record> = sequence {
+  rx-protocol\src\jvmMain\kotlin\rx\protocol\RxRawIo.kt:20:    val din = DataInputStream(input)
+  rx-protocol\src\jvmMain\kotlin\rx\protocol\RxRawIo.kt:21:    val head = ByteArray(MAGIC.size)
+  rx-protocol\src\jvmMain\kotlin\rx\protocol\RxRawIo.kt:22:    din.readFully(head)
+  rx-protocol\src\jvmMain\kotlin\rx\protocol\RxRawIo.kt:23:    require(head.contentEquals(MAGIC)) { "not rxraw" }
+  rx-protocol\src\jvmMain\kotlin\rx\protocol\RxRawIo.kt:24:    val t = ByteArray(8)
+  rx-protocol\src\jvmMain\kotlin\rx\protocol\RxRawIo.kt:25:    while (true) {
+  rx-protocol\src\jvmMain\kotlin\rx\protocol\RxRawIo.kt:26:        try { din.readFully(t) } catch (_: EOFException) { break }
+  rx-protocol\src\jvmMain\kotlin\rx\protocol\RxRawIo.kt:27:        var ts = 0L
+  rx-session\src\commonMain\kotlin\rx\session\Session.kt:632:
+  rx-session\src\commonMain\kotlin\rx\session\Session.kt:633:    /** [SdoPort]：讀一個物件（同 [readObject]），失敗丟例外。 */
+> rx-session\src\commonMain\kotlin\rx\session\Session.kt:634:    override suspend fun read(index: Int, sub: Int, block: Boolean): ByteArray =
+  rx-session\src\commonMain\kotlin\rx\session\Session.kt:635:        readObject(index, sub, block).getOrThrow().first
+  rx-session\src\commonMain\kotlin\rx\session\Session.kt:636:
+  rx-session\src\commonMain\kotlin\rx\session\Session.kt:637:    /**
+  rx-session\src\commonMain\kotlin\rx\session\Session.kt:638:     * [SdoPort]：寫一個物件（SDO download）。4 bytes 以內 expedited，其餘區塊寫入（[SdoDownload]，同 XTune、同 XB）。
+  rx-session\src\commonMain\kotlin\rx\session\Session.kt:639:     * 只在調校模式、物件在准寫清單裡才送；每一幀照樣過 [WriteGate]。ECU abort 丟 [SdoAbortException]，逾時丟 [IOException]。
+  rx-session\src\commonMain\kotlin\rx\session\Session.kt:640:     * 不自動讀回；要確認就再 [read]（xb-link 的 LiveTuning 會讀回）。
+  rx-session\src\commonMain\kotlin\rx\session\Session.kt:641:     */
+  rx-session\src\commonMain\kotlin\rx\session\Session.kt:642:    override suspend fun write(index: Int, sub: Int, data: ByteArray): Unit = rpcLock.withLock {
+  rx-session\src\commonMain\kotlin\rx\session\ShareExport.kt:52:        }
+  rx-session\src\commonMain\kotlin\rx\session\ShareExport.kt:53:        val meta = Path(src, "meta.json")
+> rx-session\src\commonMain\kotlin\rx\session\ShareExport.kt:54:        if (SystemFileSystem.exists(meta)) write(Path(dst, "meta.json"), 
+meta(read(meta).decodeToString(), mode, written).encodeToByteArray())
+  rx-session\src\commonMain\kotlin\rx\session\ShareExport.kt:55:    }
+  rx-session\src\commonMain\kotlin\rx\session\ShareExport.kt:56:
+  rx-session\src\commonMain\kotlin\rx\session\ShareExport.kt:57:    fun copyLoga(src: Path, dst: Path, mode: Mode) {
+  rx-session\src\commonMain\kotlin\rx\session\ShareExport.kt:58:        if (mode == Mode.DIAGNOSTIC) return copyBytes(src, dst)
+  rx-session\src\commonMain\kotlin\rx\session\ShareExport.kt:59:        val scrub = LogaScrubber()
+  rx-session\src\commonMain\kotlin\rx\session\ShareExport.kt:60:        dst.parent?.let { SystemFileSystem.createDirectories(it) }
+  rx-session\src\commonMain\kotlin\rx\session\ShareExport.kt:61:        SystemFileSystem.source(src).buffered().use { from ->
+  rx-session\src\commonMain\kotlin\rx\session\ShareExport.kt:62:            SystemFileSystem.sink(dst).buffered().use { to ->
+  rx-session\src\commonMain\kotlin\rx\session\ShareExport.kt:205:    }
+  rx-session\src\commonMain\kotlin\rx\session\ShareExport.kt:206:
+> rx-session\src\commonMain\kotlin\rx\session\ShareExport.kt:207:    private fun read(p: Path): ByteArray = SystemFileSystem.source(p).buffered().use { 
+it.readByteArray() }
+  rx-session\src\commonMain\kotlin\rx\session\ShareExport.kt:208:    private fun write(p: Path, b: ByteArray) {
+  rx-session\src\commonMain\kotlin\rx\session\ShareExport.kt:209:        p.parent?.let { SystemFileSystem.createDirectories(it) }
+  rx-session\src\commonMain\kotlin\rx\session\ShareExport.kt:210:        SystemFileSystem.sink(p).buffered().use { it.write(b) }
+  rx-session\src\commonMain\kotlin\rx\session\ShareExport.kt:211:    }
+  rx-session\src\commonMain\kotlin\rx\session\ShareExport.kt:212:}
+  rx-session\src\commonMain\kotlin\rx\session\XblPack.kt:57:            // 車子型號與起訖時間從原始的 meta 拿：公開模式的 meta 只留白名單欄位，info 是空的
+  rx-session\src\commonMain\kotlin\rx\session\XblPack.kt:58:            val meta = Path(src, "meta.json")
+> rx-session\src\commonMain\kotlin\rx\session\XblPack.kt:59:            val metaObj = if (SystemFileSystem.exists(meta)) 
+JsonLine.parseObject(read(meta).decodeToString(), nested = true) else null
+  rx-session\src\commonMain\kotlin\rx\session\XblPack.kt:60:            @Suppress("UNCHECKED_CAST")
+  rx-session\src\commonMain\kotlin\rx\session\XblPack.kt:61:            val info = (metaObj?.get("info") as? Map<String, Any?>).orEmpty()
+  rx-session\src\commonMain\kotlin\rx\session\XblPack.kt:62:            val rxraw = Path(staging, "frames.rxraw")
+  rx-session\src\commonMain\kotlin\rx\session\XblPack.kt:63:            val writes = if (SystemFileSystem.exists(rxraw)) writes(rxraw) else ""
+  rx-session\src\commonMain\kotlin\rx\session\XblPack.kt:64:            val writesFile = Path(staging, "writes.jsonl")
+  rx-session\src\commonMain\kotlin\rx\session\XblPack.kt:65:            SystemFileSystem.sink(writesFile).buffered().use { it.write(writes.encodeToByteArray()) }
+  rx-session\src\commonMain\kotlin\rx\session\XblPack.kt:66:
+  rx-session\src\commonMain\kotlin\rx\session\XblPack.kt:67:            val members = listOf("meta.json", "frames.rxraw", "decoded.loga", "events.jsonl", 
+"writes.jsonl").filter { SystemFileSystem.exists(Path(staging, it)) }
+  rx-session\src\commonMain\kotlin\rx\session\XblPack.kt:229:    }
+  rx-session\src\commonMain\kotlin\rx\session\XblPack.kt:230:
+> rx-session\src\commonMain\kotlin\rx\session\XblPack.kt:231:    private fun read(p: Path): ByteArray = SystemFileSystem.source(p).buffered().use { 
+it.readByteArray() }
+  rx-session\src\commonMain\kotlin\rx\session\XblPack.kt:232:
+  rx-session\src\commonMain\kotlin\rx\session\XblPack.kt:233:    private fun deleteTree(p: Path) {
+  rx-session\src\commonMain\kotlin\rx\session\XblPack.kt:234:        val md = SystemFileSystem.metadataOrNull(p) ?: return
+  rx-session\src\commonMain\kotlin\rx\session\XblPack.kt:235:        if (md.isDirectory) SystemFileSystem.list(p).forEach(::deleteTree)
+  rx-session\src\commonMain\kotlin\rx\session\XblPack.kt:236:        SystemFileSystem.delete(p)
+  rx-session\src\commonMain\kotlin\rx\session\XblPack.kt:237:    }
+  rx-session\src\commonMain\kotlin\rx\session\XblPack.kt:238:}
+  rx-session\src\jvmMain\kotlin\rx\session\Discovery.jvm.kt:52:                nudged = true
+  rx-session\src\jvmMain\kotlin\rx\session\Discovery.jvm.kt:53:            }
+> rx-session\src\jvmMain\kotlin\rx\session\Discovery.jvm.kt:54:            val n = try { inp.read(buf) } catch (_: SocketTimeoutException) { 0 }
+  rx-session\src\jvmMain\kotlin\rx\session\Discovery.jvm.kt:55:            if (n < 0) break
+  rx-session\src\jvmMain\kotlin\rx\session\Discovery.jvm.kt:56:            if (n > 0) p.feed(buf, 0, n)
+  rx-session\src\jvmMain\kotlin\rx\session\Discovery.jvm.kt:57:        }
+  rx-session\src\jvmMain\kotlin\rx\session\Discovery.jvm.kt:58:        if (frames > 0) Discovery.Probe(host, port, frames, bc, hb, connectMs) else null
+  rx-session\src\jvmMain\kotlin\rx\session\Discovery.jvm.kt:59:    } catch (e: CancellationException) {
+  rx-session\src\jvmMain\kotlin\rx\session\Discovery.jvm.kt:60:        throw e
+  rx-session\src\jvmMain\kotlin\rx\session\Discovery.jvm.kt:61:    } catch (_: Exception) {
+  rx-session\src\jvmMain\kotlin\rx\session\Discovery.jvm.kt:62:        null
+  rx-session\src\jvmMain\kotlin\rx\session\ImportIo.kt:7:fun InputStream.readImport(limit: Int = ZipImport.MAX_BYTES): ByteArray {
+  rx-session\src\jvmMain\kotlin\rx\session\ImportIo.kt:8:    val out=ByteArrayOutputStream();val chunk=ByteArray(8192)
+> rx-session\src\jvmMain\kotlin\rx\session\ImportIo.kt:9:    while(true) { val n=read(chunk);if(n<0)break;require(out.size().toLong()+n<=limit) { "Import exceeds 
+size limit" };out.write(chunk,0,n) }
+  rx-session\src\jvmMain\kotlin\rx\session\ImportIo.kt:10:    return out.toByteArray()
+  rx-session\src\jvmMain\kotlin\rx\session\ImportIo.kt:11:}
+  rx-session\src\jvmMain\kotlin\rx\session\ImportIo.kt:12:fun unzipImport(bytes: ByteArray, filter: (String)->Boolean) = ZipImport.first(bytes,filter) { raw,size 
+->
+  rx-session\src\jvmMain\kotlin\rx\session\ImportIo.kt:13:    val inflater=Inflater(true)
+  rx-session\src\jvmMain\kotlin\rx\session\ImportIo.kt:14:    try {
+  rx-session\src\jvmMain\kotlin\rx\session\ImportIo.kt:15:        inflater.setInput(raw)
+  rx-session\src\jvmMain\kotlin\rx\session\ImportIo.kt:16:        val out=ByteArray(size);var at=0
+  rx-session\src\jvmMain\kotlin\rx\session\ImportIo.kt:17:        while(!inflater.finished() && at<size) { val n=inflater.inflate(out,at,size-at); require(n>0) { 
+"Truncated ZIP stream" };at+=n }
+  rx-session\src\jvmMain\kotlin\rx\session\Sha256.jvm.kt:7:actual fun sha256Hex(path: Path): String {
+  rx-session\src\jvmMain\kotlin\rx\session\Sha256.jvm.kt:8:    val md = MessageDigest.getInstance("SHA-256")
+> rx-session\src\jvmMain\kotlin\rx\session\Sha256.jvm.kt:9:    File(path.toString()).inputStream().use { s -> val b = ByteArray(1 shl 16); while (true) { val n = 
+s.read(b); if (n < 0) break; md.update(b, 0, n) } }
+  rx-session\src\jvmMain\kotlin\rx\session\Sha256.jvm.kt:10:    return md.digest().joinToString("") { (it.toInt() and 0xFF).toString(16).padStart(2, '0') }
+  rx-session\src\jvmMain\kotlin\rx\session\Sha256.jvm.kt:11:}
+  rx-session\src\jvmMain\kotlin\rx\session\TcpTransport.kt:29:        while (true) {
+  rx-session\src\jvmMain\kotlin\rx\session\TcpTransport.kt:30:            try {
+> rx-session\src\jvmMain\kotlin\rx\session\TcpTransport.kt:31:                val n = input.read(buf)
+  rx-session\src\jvmMain\kotlin\rx\session\TcpTransport.kt:32:                if (n >= 0) result = buf.copyOf(n)
+  rx-session\src\jvmMain\kotlin\rx\session\TcpTransport.kt:33:                break
+  rx-session\src\jvmMain\kotlin\rx\session\TcpTransport.kt:34:            } catch (_: SocketTimeoutException) {
+  rx-session\src\jvmMain\kotlin\rx\session\TcpTransport.kt:35:                // 讀逾時只是讓協程有機會被取消；斷線由看門狗判斷
+  rx-session\src\jvmMain\kotlin\rx\session\TcpTransport.kt:36:                if (socket.isClosed) break
+  rx-session\src\jvmMain\kotlin\rx\session\TcpTransport.kt:37:                ensureActive()
+  rx-session\src\jvmMain\kotlin\rx\session\TcpTransport.kt:38:            }
+  rx-session\src\jvmMain\kotlin\rx\session\TcpTransport.kt:39:        }
+  rx-session\src\jvmMain\kotlin\rx\session\Uplink.kt:66:                    // 心跳讀取：收不到就關 socket，讓卡住的 write 拋例外
+  rx-session\src\jvmMain\kotlin\rx\session\Uplink.kt:67:                    val reader = launch {
+> rx-session\src\jvmMain\kotlin\rx\session\Uplink.kt:68:                        runCatching { while (inp.read() >= 0) Unit }
+  rx-session\src\jvmMain\kotlin\rx\session\Uplink.kt:69:                        runCatching { s.close() }
+  rx-session\src\jvmMain\kotlin\rx\session\Uplink.kt:70:                    }
+  rx-session\src\jvmMain\kotlin\rx\session\Uplink.kt:71:                    val z = DeflaterOutputStream(raw, true)
+  rx-session\src\jvmMain\kotlin\rx\session\Uplink.kt:72:                    z.write(MAGIC)
+  rx-session\src\jvmMain\kotlin\rx\session\Uplink.kt:73:                    z.write(record(T_HELLO, hello().toByteArray(Charsets.UTF_8)))
+  rx-session\src\jvmMain\kotlin\rx\session\Uplink.kt:74:                    z.flush()
+  rx-session\src\jvmMain\kotlin\rx\session\Uplink.kt:75:                    connected = true; backoff = 1_000L; lastError = null
+  rx-session\src\jvmMain\kotlin\rx\session\Uplink.kt:76:                    var lastFlush = nanoTime()
+  rx-session\src\jvmMain\kotlin\rx\session\UplinkServer.kt:42:
+  rx-session\src\jvmMain\kotlin\rx\session\UplinkServer.kt:43:    Runtime.getRuntime().addShutdownHook(Thread { synchronized(mirrors) { mirrors.values.forEach { 
+it.rec.close() } } })
+> rx-session\src\jvmMain\kotlin\rx\session\UplinkServer.kt:44:    thread(isDaemon = true, name = "idle-close") {
+  rx-session\src\jvmMain\kotlin\rx\session\UplinkServer.kt:45:        while (true) {
+  rx-session\src\jvmMain\kotlin\rx\session\UplinkServer.kt:46:            Thread.sleep(30_000)
+  rx-session\src\jvmMain\kotlin\rx\session\UplinkServer.kt:47:            synchronized(mirrors) {
+  rx-session\src\jvmMain\kotlin\rx\session\UplinkServer.kt:48:                val now = System.currentTimeMillis()
+  rx-session\src\jvmMain\kotlin\rx\session\UplinkServer.kt:49:                mirrors.values.filter { !it.online && now - it.lastSeen > IDLE_CLOSE_MS }.forEach {
+  rx-session\src\jvmMain\kotlin\rx\session\UplinkServer.kt:50:                    it.rec.close(); mirrors.remove(it.id); println("[${it.id}] idle, closed: 
+${it.rec.dir.name}")
+  rx-session\src\jvmMain\kotlin\rx\session\UplinkServer.kt:51:                }
+  rx-session\src\jvmMain\kotlin\rx\session\UplinkServer.kt:52:            }
+  rx-session\src\jvmMain\kotlin\rx\session\UplinkServer.kt:57:        val sock = server.accept()
+  rx-session\src\jvmMain\kotlin\rx\session\UplinkServer.kt:58:        if (!slots.tryAcquire()) { sock.close(); continue }
+> rx-session\src\jvmMain\kotlin\rx\session\UplinkServer.kt:59:        thread(name = "link-${sock.remoteSocketAddress}") {
+  rx-session\src\jvmMain\kotlin\rx\session\UplinkServer.kt:60:            try { serve(sock, registry, root, mirrors) } finally { slots.release() }
+  rx-session\src\jvmMain\kotlin\rx\session\UplinkServer.kt:61:        }
+  rx-session\src\jvmMain\kotlin\rx\session\UplinkServer.kt:62:    }
+  rx-session\src\jvmMain\kotlin\rx\session\UplinkServer.kt:63:}
+  rx-session\src\jvmMain\kotlin\rx\session\UplinkServer.kt:64:
+  rx-session\src\jvmMain\kotlin\rx\session\UplinkServer.kt:65:private fun serve(sock: Socket, registry: ChannelRegistry, root: File, mirrors: HashMap<String, 
+Mirror>) {
+  rx-session\src\jvmMain\kotlin\rx\session\UplinkServer.kt:66:    val peer = sock.remoteSocketAddress.toString()
+  rx-session\src\jvmMain\kotlin\rx\session\UplinkServer.kt:67:    println("Connected: $peer")
+  rx-session\src\jvmMain\kotlin\rx\session\UplinkServer.kt:68:    // 心跳：每 3 秒回 1 byte，手機端靠它判斷線路死活
+> rx-session\src\jvmMain\kotlin\rx\session\UplinkServer.kt:69:    val ping = thread(isDaemon = true) {
+  rx-session\src\jvmMain\kotlin\rx\session\UplinkServer.kt:70:        runCatching { val o = sock.getOutputStream(); while (true) { o.write(0); o.flush(); 
+Thread.sleep(3_000) } }
+  rx-session\src\jvmMain\kotlin\rx\session\UplinkServer.kt:71:    }
+  rx-session\src\jvmMain\kotlin\rx\session\UplinkServer.kt:72:    var m: Mirror? = null
+  rx-session\src\jvmMain\kotlin\rx\session\UplinkServer.kt:73:    var ended = false
+  rx-session\src\jvmMain\kotlin\rx\session\UplinkServer.kt:74:    try {
+  rx-session\src\jvmMain\kotlin\rx\session\UplinkServer.kt:75:        sock.soTimeout = 30_000
+> rx-session\src\jvmMain\kotlin\rx\session\UplinkServer.kt:76:        ended = UplinkStream.read(sock.getInputStream(), object : UplinkStream.Handler {
+  rx-session\src\jvmMain\kotlin\rx\session\UplinkServer.kt:77:            override fun onHello(text: String) {
+  rx-session\src\jvmMain\kotlin\rx\session\UplinkServer.kt:78:                m = attach(text, registry, root, mirrors).also {
+  rx-session\src\jvmMain\kotlin\rx\session\UplinkServer.kt:79:                    it.online = true
+  rx-session\src\jvmMain\kotlin\rx\session\UplinkServer.kt:80:                    it.rec.onEvent(System.nanoTime(), "Sync connected: $peer")
+  rx-session\src\jvmMain\kotlin\rx\session\UplinkServer.kt:81:                    it.lastSeen = System.currentTimeMillis()
+  rx-session\src\jvmMain\kotlin\rx\session\UplinkServer.kt:82:                }
+  rx-session\src\jvmMain\kotlin\rx\session\UplinkServer.kt:83:            }
+  rx-session\src\jvmMain\kotlin\rx\session\UplinkServer.kt:84:            override fun onFrame(tNanos: Long, dir: Int, frame: Frame) {
+  rx-session\src\jvmMain\kotlin\rx\session\UplinkStream.kt:18:
+  rx-session\src\jvmMain\kotlin\rx\session\UplinkStream.kt:19:    /** 讀到手機送 'X'（正常結束）回 true；對方直接斷線回 false。格式不對丟例外。 */
+> rx-session\src\jvmMain\kotlin\rx\session\UplinkStream.kt:20:    fun read(input: InputStream, h: Handler): Boolean {
+  rx-session\src\jvmMain\kotlin\rx\session\UplinkStream.kt:21:        val din = DataInputStream(InflaterInputStream(input).buffered(1 shl 15))
+  rx-session\src\jvmMain\kotlin\rx\session\UplinkStream.kt:22:        val magic = ByteArray(Uplink.MAGIC.size).also(din::readFully)
+  rx-session\src\jvmMain\kotlin\rx\session\UplinkStream.kt:23:        require(magic.contentEquals(Uplink.MAGIC)) { "not RXLINK1" }
+  rx-session\src\jvmMain\kotlin\rx\session\UplinkStream.kt:24:        var hello = false
+  rx-session\src\jvmMain\kotlin\rx\session\UplinkStream.kt:25:        while (true) {
+  rx-session\src\jvmMain\kotlin\rx\session\UplinkStream.kt:26:            val type = try { din.readByte() } catch (_: EOFException) { return false }
+  rx-session\src\jvmMain\kotlin\rx\session\UplinkStream.kt:27:            val len = Integer.reverseBytes(din.readInt())
+  rx-session\src\jvmMain\kotlin\rx\session\UplinkStream.kt:28:            require(len in 0..65536) { "Invalid sync message size" }
+  rx-session\src\jvmMain\kotlin\rx\session\sync\SyncClient.kt:73:                    val buf = ByteArray(1 shl 15)
+  rx-session\src\jvmMain\kotlin\rx\session\sync\SyncClient.kt:74:                    while (sent < declared) {
+> rx-session\src\jvmMain\kotlin\rx\session\sync\SyncClient.kt:75:                        val n = input.read(buf, 0, minOf(buf.size.toLong(), declared - 
+sent).toInt())
+  rx-session\src\jvmMain\kotlin\rx\session\sync\SyncClient.kt:76:                        if (n < 0) break
+  rx-session\src\jvmMain\kotlin\rx\session\sync\SyncClient.kt:77:                        sha.update(buf, 0, n); out.write(buf, 0, n); sent += n
+  rx-session\src\jvmMain\kotlin\rx\session\sync\SyncClient.kt:78:                    }
+  rx-session\src\jvmMain\kotlin\rx\session\sync\SyncClient.kt:79:                }
+  rx-session\src\jvmMain\kotlin\rx\session\sync\SyncClient.kt:80:                check(sent == declared) { "ride package changed while uploading" }
+  rx-session\src\jvmMain\kotlin\rx\session\sync\SyncClient.kt:81:                out.flush()
+  rx-session\src\jvmMain\kotlin\rx\session\sync\SyncClient.kt:82:                val got = String(SyncOps.expect(inp, SyncOps.UPLOADED), Charsets.UTF_8)
+  rx-session\src\jvmMain\kotlin\rx\session\sync\SyncClient.kt:83:                val mine = SyncCrypto.hex(sha.digest())
+  rx-session\src\jvmMain\kotlin\rx\session\sync\SyncCrypto.kt:115:            var got = 0
+  rx-session\src\jvmMain\kotlin\rx\session\sync\SyncCrypto.kt:116:            while (got < 4) {
+> rx-session\src\jvmMain\kotlin\rx\session\sync\SyncCrypto.kt:117:                val r = inp.read(h, got, 4 - got)
+  rx-session\src\jvmMain\kotlin\rx\session\sync\SyncCrypto.kt:118:                if (r < 0) { if (got == 0) return false else throw EOFException("Truncated sync 
+record") }
+  rx-session\src\jvmMain\kotlin\rx\session\sync\SyncCrypto.kt:119:                got += r
+  rx-session\src\jvmMain\kotlin\rx\session\sync\SyncCrypto.kt:120:            }
+  rx-session\src\jvmMain\kotlin\rx\session\sync\SyncCrypto.kt:121:            val n = (h[0].toInt() and 255) or ((h[1].toInt() and 255) shl 8) or ((h[2].toInt() 
+and 255) shl 16) or ((h[3].toInt() and 255) shl 24)
+  rx-session\src\jvmMain\kotlin\rx\session\sync\SyncCrypto.kt:122:            require(n in 16..(SealedOutputStream.CHUNK + 16)) { "Invalid sync record size" }
+  rx-session\src\jvmMain\kotlin\rx\session\sync\SyncCrypto.kt:123:            val ct = ByteArray(n)
+  rx-session\src\jvmMain\kotlin\rx\session\sync\SyncCrypto.kt:124:            var off = 0
+> rx-session\src\jvmMain\kotlin\rx\session\sync\SyncCrypto.kt:125:            while (off < n) { val r = inp.read(ct, off, n - off); if (r < 0) throw 
+EOFException("Truncated sync record"); off += r }
+  rx-session\src\jvmMain\kotlin\rx\session\sync\SyncCrypto.kt:126:            val c = Cipher.getInstance("AES/GCM/NoPadding")
+  rx-session\src\jvmMain\kotlin\rx\session\sync\SyncCrypto.kt:127:            c.init(Cipher.DECRYPT_MODE, k, GCMParameterSpec(128, 
+SealedOutputStream.nonce(seq++)))
+  rx-session\src\jvmMain\kotlin\rx\session\sync\SyncCrypto.kt:128:            cur = c.doFinal(ct)
+  rx-session\src\jvmMain\kotlin\rx\session\sync\SyncCrypto.kt:129:            pos = 0
+  rx-session\src\jvmMain\kotlin\rx\session\sync\SyncCrypto.kt:130:        }
+  rx-session\src\jvmMain\kotlin\rx\session\sync\SyncCrypto.kt:131:        return true
+  rx-session\src\jvmMain\kotlin\rx\session\sync\SyncCrypto.kt:132:    }
+  rx-session\src\jvmMain\kotlin\rx\session\sync\SyncCrypto.kt:133:
+> rx-session\src\jvmMain\kotlin\rx\session\sync\SyncCrypto.kt:134:    override fun read(): Int = if (!fill()) -1 else cur[pos++].toInt() and 255
+  rx-session\src\jvmMain\kotlin\rx\session\sync\SyncCrypto.kt:135:
+> rx-session\src\jvmMain\kotlin\rx\session\sync\SyncCrypto.kt:136:    override fun read(b: ByteArray, off: Int, len: Int): Int {
+  rx-session\src\jvmMain\kotlin\rx\session\sync\SyncCrypto.kt:137:        if (len == 0) return 0
+  rx-session\src\jvmMain\kotlin\rx\session\sync\SyncCrypto.kt:138:        if (!fill()) return -1
+  rx-session\src\jvmMain\kotlin\rx\session\sync\SyncCrypto.kt:139:        val n = minOf(len, cur.size - pos)
+  rx-session\src\jvmMain\kotlin\rx\session\sync\SyncCrypto.kt:140:        cur.copyInto(b, off, pos, pos + n)
+  rx-session\src\jvmMain\kotlin\rx\session\sync\SyncCrypto.kt:141:        pos += n
+  rx-session\src\jvmMain\kotlin\rx\session\sync\SyncCrypto.kt:142:        return n
+  rx-session\src\jvmMain\kotlin\rx\session\sync\SyncCrypto.kt:143:    }
+  rx-session\src\jvmMain\kotlin\rx\session\sync\SyncCrypto.kt:144:
+  rx-session\src\jvmMain\kotlin\rx\session\sync\SyncServer.kt:101:        server = ss
+  rx-session\src\jvmMain\kotlin\rx\session\sync\SyncServer.kt:102:        host.log("Sync server listening on ${bind?.hostAddress ?: "*"}:${ss.localPort}")
+> rx-session\src\jvmMain\kotlin\rx\session\sync\SyncServer.kt:103:        thread(isDaemon = true, name = "xb-sync-accept") {
+  rx-session\src\jvmMain\kotlin\rx\session\sync\SyncServer.kt:104:            while (!ss.isClosed) {
+  rx-session\src\jvmMain\kotlin\rx\session\sync\SyncServer.kt:105:                val sock = try { ss.accept() } catch (_: SocketException) { break }
+  rx-session\src\jvmMain\kotlin\rx\session\sync\SyncServer.kt:106:                if (!slots.tryAcquire()) { runCatching { sock.close() }; continue }
+  rx-session\src\jvmMain\kotlin\rx\session\sync\SyncServer.kt:107:                open += sock
+> rx-session\src\jvmMain\kotlin\rx\session\sync\SyncServer.kt:108:                thread(isDaemon = true, name = "xb-sync-${sock.remoteSocketAddress}") {
+  rx-session\src\jvmMain\kotlin\rx\session\sync\SyncServer.kt:109:                    try { serve(sock) } finally { open -= sock; runCatching { sock.close() }; 
+slots.release() }
+  rx-session\src\jvmMain\kotlin\rx\session\sync\SyncServer.kt:110:                }
+  rx-session\src\jvmMain\kotlin\rx\session\sync\SyncServer.kt:111:            }
+  rx-session\src\jvmMain\kotlin\rx\session\sync\SyncServer.kt:112:        }
+  rx-session\src\jvmMain\kotlin\rx\session\sync\SyncServer.kt:113:        // 另一個行程可能刪掉配對：開著的連線沒在發請求也要收掉（即時資料就是這種）。
+> rx-session\src\jvmMain\kotlin\rx\session\sync\SyncServer.kt:114:        thread(isDaemon = true, name = "xb-sync-recheck") {
+  rx-session\src\jvmMain\kotlin\rx\session\sync\SyncServer.kt:115:            while (!ss.isClosed) {
+  rx-session\src\jvmMain\kotlin\rx\session\sync\SyncServer.kt:116:                try { Thread.sleep(recheckMs) } catch (_: InterruptedException) { break }
+  rx-session\src\jvmMain\kotlin\rx\session\sync\SyncServer.kt:117:                val openNow = synchronized(sessions) { sessions.values.flatten().toList() }
+  rx-session\src\jvmMain\kotlin\rx\session\sync\SyncServer.kt:118:                for (t in openNow) if (!runCatching { host.authorized(t.peer) 
+}.getOrDefault(false)) runCatching { t.sock.close() }
+  rx-session\src\jvmMain\kotlin\rx\session\sync\SyncServer.kt:119:            }
+  rx-session\src\jvmMain\kotlin\rx\session\sync\SyncServer.kt:120:        }
+  rx-session\src\jvmMain\kotlin\rx\session\sync\SyncServer.kt:121:    }
+  rx-session\src\jvmMain\kotlin\rx\session\sync\SyncServer.kt:122:
+  rx-session\src\jvmMain\kotlin\rx\session\sync\SyncServer.kt:158:    private fun live(sock: Socket, o: SyncWire.Opened) {
+  rx-session\src\jvmMain\kotlin\rx\session\sync\SyncServer.kt:159:        sock.soTimeout = 30_000
+> rx-session\src\jvmMain\kotlin\rx\session\sync\SyncServer.kt:160:        val ping = thread(isDaemon = true) {
+  rx-session\src\jvmMain\kotlin\rx\session\sync\SyncServer.kt:161:            runCatching { while (true) { synchronized(o.output) { o.output.write(0); 
+o.output.flush() }; Thread.sleep(3_000) } }
+  rx-session\src\jvmMain\kotlin\rx\session\sync\SyncServer.kt:162:        }
+  rx-session\src\jvmMain\kotlin\rx\session\sync\SyncServer.kt:163:        try {
+  rx-session\src\jvmMain\kotlin\rx\session\sync\SyncServer.kt:164:            val ended = host.live(o.peer, o.input)
+  rx-session\src\jvmMain\kotlin\rx\session\sync\SyncServer.kt:165:            host.log("Sync: ${o.peer.name} live ${if (ended) "ended" else "dropped"}")
+  rx-session\src\jvmMain\kotlin\rx\session\sync\SyncServer.kt:166:        } finally { ping.interrupt() }
+  rx-session\src\jvmMain\kotlin\rx\session\sync\SyncServer.kt:167:    }
+  rx-session\src\jvmMain\kotlin\rx\session\sync\SyncServer.kt:168:
+  rx-session\src\jvmMain\kotlin\rx\session\sync\SyncServer.kt:245:    /** 只讓下一層讀 [left] bytes，讀不完的由 [drain] 丟掉，下一則訊息才對得上。 */
+  rx-session\src\jvmMain\kotlin\rx\session\sync\SyncServer.kt:246:    private class Limited(private val inp: InputStream, private var left: Long) : InputStream() 
+{
+> rx-session\src\jvmMain\kotlin\rx\session\sync\SyncServer.kt:247:        override fun read(): Int = if (left <= 0) -1 else inp.read().also { if (it >= 0) left-- 
+}
+> rx-session\src\jvmMain\kotlin\rx\session\sync\SyncServer.kt:248:        override fun read(b: ByteArray, off: Int, len: Int): Int {
+  rx-session\src\jvmMain\kotlin\rx\session\sync\SyncServer.kt:249:            if (left <= 0) return -1
+> rx-session\src\jvmMain\kotlin\rx\session\sync\SyncServer.kt:250:            val n = inp.read(b, off, minOf(len.toLong(), left).toInt())
+  rx-session\src\jvmMain\kotlin\rx\session\sync\SyncServer.kt:251:            if (n > 0) left -= n
+  rx-session\src\jvmMain\kotlin\rx\session\sync\SyncServer.kt:252:            return n
+  rx-session\src\jvmMain\kotlin\rx\session\sync\SyncServer.kt:253:        }
+> rx-session\src\jvmMain\kotlin\rx\session\sync\SyncServer.kt:254:        fun drain() { val buf = ByteArray(8192); while (left > 0) { if (read(buf, 0, buf.size) 
+< 0) throw java.io.EOFException() } }
+  rx-session\src\jvmMain\kotlin\rx\session\sync\SyncServer.kt:255:    }
+  rx-session\src\jvmMain\kotlin\rx\session\sync\SyncServer.kt:256:}
+  rx-session\src\jvmMain\kotlin\rx\session\sync\SyncWire.kt:187:        val b = ByteArray(MAGIC.size)
+  rx-session\src\jvmMain\kotlin\rx\session\sync\SyncWire.kt:188:        var off = 0
+> rx-session\src\jvmMain\kotlin\rx\session\sync\SyncWire.kt:189:        while (off < b.size) { val r = inp.read(b, off, b.size - off); if (r < 0) throw 
+EOFException(); off += r }
+  rx-session\src\jvmMain\kotlin\rx\session\sync\SyncWire.kt:190:        return b
+  rx-session\src\jvmMain\kotlin\rx\session\sync\SyncWire.kt:191:    }
+  rx-session\src\jvmMain\kotlin\rx\session\sync\SyncWire.kt:192:}
+  rx-session\src\jvmMain\kotlin\rx\session\sync\SyncWire.kt:193:
+  rx-session\src\jvmMain\kotlin\rx\session\sync\SyncWire.kt:194:/**
+  rx-session\src\jvmMain\kotlin\rx\session\sync\SyncWire.kt:195: * mode=sync 的訊息：`type u8 | len u32 LE | payload`，一問一答。
+  rx-session\src\jvmMain\kotlin\rx\session\sync\SyncWire.kt:196: * ```
+  rx-session\src\jvmMain\kotlin\rx\session\sync\SyncWire.kt:197: * ReX → XB  'N' 手機上的錄製名稱，一行一個            XB → ReX 'n' XB 還沒有的名稱
+  rx-session\src\jvmMain\kotlin\rx\session\sync\SyncWire.kt:230:    /** 讀一則的開頭，回傳（type, len）。對方收線回 null。 */
+  rx-session\src\jvmMain\kotlin\rx\session\sync\SyncWire.kt:231:    fun readHeader(inp: InputStream): Pair<Byte, Long>? {
+> rx-session\src\jvmMain\kotlin\rx\session\sync\SyncWire.kt:232:        val t = inp.read()
+  rx-session\src\jvmMain\kotlin\rx\session\sync\SyncWire.kt:233:        if (t < 0) return null
+  rx-session\src\jvmMain\kotlin\rx\session\sync\SyncWire.kt:234:        val d = DataInputStream(inp)
+  rx-session\src\jvmMain\kotlin\rx\session\sync\SyncWire.kt:235:        val len = Integer.reverseBytes(d.readInt()).toLong() and 0xFFFFFFFFL
+  rx-session\src\jvmMain\kotlin\rx\session\sync\SyncWire.kt:236:        return t.toByte() to len
+  rx-session\src\jvmMain\kotlin\rx\session\sync\SyncWire.kt:237:    }
+  rx-session\src\jvmMain\kotlin\rx\session\sync\SyncWire.kt:238:
+  rx-session\src\jvmMain\kotlin\rx\session\sync\SyncWire.kt:239:    fun readBody(inp: InputStream, len: Long, max: Int = MAX_SMALL): ByteArray {
+  rx-session\src\jvmMain\kotlin\rx\session\sync\SyncWire.kt:240:        require(len <= max) { "Sync message too large" }
+  rx-session\src\jvmTest\kotlin\rx\session\DiscoveryTest.kt:32:                    val sim = LogReplayTransport(scope, { _, _, _ -> 0L })
+  rx-session\src\jvmTest\kotlin\rx\session\DiscoveryTest.kt:33:                    launch { runCatching { val o = s.getOutputStream(); while (true) { 
+o.write(sim.receive() ?: break); o.flush() } } }
+> rx-session\src\jvmTest\kotlin\rx\session\DiscoveryTest.kt:34:                    launch { runCatching { val i = s.getInputStream(); val b = ByteArray(1024); 
+while (true) { val n = i.read(b); if (n < 0) break; sim.send(b.copyOf(n)) } }; sim.close(); s.close() }
+  rx-session\src\jvmTest\kotlin\rx\session\DiscoveryTest.kt:35:                }
+  rx-session\src\jvmTest\kotlin\rx\session\DiscoveryTest.kt:36:            }
+  rx-session\src\jvmTest\kotlin\rx\session\DiscoveryTest.kt:37:        }
+  rx-session\src\jvmTest\kotlin\rx\session\DiscoveryTest.kt:38:        override fun close() { scope.cancel(); server.close() }
+  rx-session\src\jvmTest\kotlin\rx\session\DiscoveryTest.kt:39:    }
+  rx-session\src\jvmTest\kotlin\rx\session\DiscoveryTest.kt:40:
+  rx-session\src\jvmTest\kotlin\rx\session\DiscoveryTest.kt:41:    private fun announcement(name: String, ssid: String, pw: String, type: Int): ByteArray {
+  rx-session\src\jvmTest\kotlin\rx\session\DiscoveryTest.kt:42:        val b = ByteArray(120)
+  rx-session\src\jvmTest\kotlin\rx\session\PlatformRoutingTest.kt:44:                assertEquals(verified, gate.allows(rpc.dashWrite(fn, 1)), "${p.label} $fn 
+on")
+  rx-session\src\jvmTest\kotlin\rx\session\PlatformRoutingTest.kt:45:                assertFalse(gate.allows(rpc.smallWrite(idx, 0, 1, 2)), "${p.label} $fn 
+width")
+> rx-session\src\jvmTest\kotlin\rx\session\PlatformRoutingTest.kt:46:                assertTrue(gate.allows(rpc.smallRead(idx)), "${p.label} $fn read")
+  rx-session\src\jvmTest\kotlin\rx\session\PlatformRoutingTest.kt:47:            }
+  rx-session\src\jvmTest\kotlin\rx\session\PlatformRoutingTest.kt:48:            assertFalse(gate.allows(rpc.smallWrite(Rpc.MAP_SWITCH, 0, 4, 1)))
+  rx-session\src\jvmTest\kotlin\rx\session\PlatformRoutingTest.kt:49:            assertFalse(gate.allows(rpc.smallWrite(0x301D, 0, 1, 1)))
+  rx-session\src\jvmTest\kotlin\rx\session\PlatformRoutingTest.kt:50:            assertFalse(gate.allows(Frame(CanId.SYS, byteArrayOf(0x88.toByte(), 1, 1, 2, 
+3))))
+  rx-session\src\jvmTest\kotlin\rx\session\PlatformRoutingTest.kt:51:            assertFalse(gate.allows(Frame(CanId.NMT, byteArrayOf(0x81.toByte(), 0))))
+  rx-session\src\jvmTest\kotlin\rx\session\PlatformRoutingTest.kt:52:            assertTrue(gate.allows(rpc.monitorStart()))
+  rx-session\src\jvmTest\kotlin\rx\session\PlatformRoutingTest.kt:53:            assertTrue(gate.allows(rpc.monitorStop()))
+  rx-session\src\jvmTest\kotlin\rx\session\PlatformRoutingTest.kt:54:        }
+  rx-session\src\jvmTest\kotlin\rx\session\SyncGuardTest.kt:20:            assertTrue(ex.cause is IllegalArgumentException)
+  rx-session\src\jvmTest\kotlin\rx\session\SyncGuardTest.kt:21:            val port=ServerSocket(0).use { it.localPort }
+> rx-session\src\jvmTest\kotlin\rx\session\SyncGuardTest.kt:22:            thread(isDaemon=true) { start("127.0.0.1",port) }
+  rx-session\src\jvmTest\kotlin\rx\session\SyncGuardTest.kt:23:            var sock: Socket?=null
+  rx-session\src\jvmTest\kotlin\rx\session\SyncGuardTest.kt:24:            for(i in 0..100) { try { sock=Socket("127.0.0.1",port);break } catch (_: Exception) { 
+Thread.sleep(10) } }
+  rx-session\src\jvmTest\kotlin\rx\session\SyncGuardTest.kt:25:            assertNotNull(sock).use { s ->
+  rx-session\src\jvmTest\kotlin\rx\session\SyncGuardTest.kt:26:                s.soTimeout=2000
+  rx-session\src\jvmTest\kotlin\rx\session\SyncGuardTest.kt:27:                val out=DeflaterOutputStream(s.getOutputStream(),true)
+  rx-session\src\jvmTest\kotlin\rx\session\SyncGuardTest.kt:28:                
+out.write(Uplink.MAGIC);out.write('H'.code);out.write(byteArrayOf(-1,-1,-1,127));out.flush()
+  rx-session\src\jvmTest\kotlin\rx\session\SyncGuardTest.kt:29:                // A heartbeat may race the rejection. The peer must then close, not allocate 2 
+GiB.
+> rx-session\src\jvmTest\kotlin\rx\session\SyncGuardTest.kt:30:                while(true) { if(s.getInputStream().read()<0)break }
+  rx-session\src\jvmTest\kotlin\rx\session\SyncGuardTest.kt:31:            }
+  rx-session\src\jvmTest\kotlin\rx\session\SyncGuardTest.kt:32:        } finally { root.deleteRecursively() }
+  rx-session\src\jvmTest\kotlin\rx\session\SyncGuardTest.kt:33:    }
+  rx-session\src\jvmTest\kotlin\rx\session\SyncGuardTest.kt:34:}
+  rx-session\src\jvmTest\kotlin\rx\session\SyncRevocationTest.kt:133:            while (idle.activeSessions(phoneId) != 0 && System.currentTimeMillis() - t1 < 
+5_000) Thread.sleep(10)
+  rx-session\src\jvmTest\kotlin\rx\session\SyncRevocationTest.kt:134:            assertEquals(0, idle.activeSessions(phoneId))
+> rx-session\src\jvmTest\kotlin\rx\session\SyncRevocationTest.kt:135:            assertEquals(-1, sock.getInputStream().read(), "the closed session must end with 
+EOF")
+  rx-session\src\jvmTest\kotlin\rx\session\SyncRevocationTest.kt:136:        } finally {
+  rx-session\src\jvmTest\kotlin\rx\session\SyncRevocationTest.kt:137:            idle.stop()
+  rx-session\src\jvmTest\kotlin\rx\session\SyncRevocationTest.kt:138:            sock?.let { runCatching { it.close() } }
+  rx-session\src\jvmTest\kotlin\rx\session\SyncRevocationTest.kt:139:        }
+  rx-session\src\jvmTest\kotlin\rx\session\SyncRevocationTest.kt:140:    }
+  rx-session\src\jvmTest\kotlin\rx\session\SyncRevocationTest.kt:141:
+  rx-session\src\jvmTest\kotlin\rx\session\SyncRevocationTest.kt:142:    /** 回覆算好時配對已經被刪：連自動回答的調校包也不再送出，直接收線。 */
+  rx-session\src\jvmTest\kotlin\rx\session\SyncRevocationTest.kt:143:    @Test
+  rx-session\src\jvmTest\kotlin\rx\session\SyncTest.kt:44:        override fun onPaired(peer: SyncWire.Peer) { beforeStore(); synchronized(peers) { 
+peers[peer.id] = peer } }
+  rx-session\src\jvmTest\kotlin\rx\session\SyncTest.kt:45:        override fun live(peer: SyncWire.Peer, input: InputStream): Boolean {
+> rx-session\src\jvmTest\kotlin\rx\session\SyncTest.kt:46:            liveEnded = UplinkStream.read(input, object : UplinkStream.Handler {
+  rx-session\src\jvmTest\kotlin\rx\session\SyncTest.kt:47:                override fun onHello(text: String) { hello = text }
+  rx-session\src\jvmTest\kotlin\rx\session\SyncTest.kt:48:                override fun onFrame(tNanos: Long, dir: Int, frame: rx.protocol.Frame) {}
+  rx-session\src\jvmTest\kotlin\rx\session\SyncTest.kt:49:                override fun onRound(tNanos: Long, raw: LongArray) { synchronized(rounds) { rounds += 
+raw } }
+  rx-session\src\jvmTest\kotlin\rx\session\SyncTest.kt:50:                override fun onEvent(tNanos: Long, text: String) { synchronized(events) { events += 
+text } }
+  rx-session\src\jvmTest\kotlin\rx\session\SyncTest.kt:51:            })
+  rx-session\src\jvmTest\kotlin\rx\session\SyncTest.kt:52:            liveDone.countDown()
+  rx-session\src\jvmTest\kotlin\rx\session\SyncTest.kt:53:            return liveEnded
+  rx-session\src\jvmTest\kotlin\rx\session\SyncTest.kt:54:        }
+  rx-session\src\jvmTest\kotlin\rx\session\XblPackTest.kt:64:
+  rx-session\src\jvmTest\kotlin\rx\session\XblPackTest.kt:65:    @Test
+> rx-session\src\jvmTest\kotlin\rx\session\XblPackTest.kt:66:    fun packsRecordingIntoAnXblThatXbCanRead() {
+  rx-session\src\jvmTest\kotlin\rx\session\XblPackTest.kt:67:        val root = Files.createTempDirectory("xbl").toFile()
+  rx-session\src\jvmTest\kotlin\rx\session\XblPackTest.kt:68:        try {
+  rx-session\src\jvmTest\kotlin\rx\session\XblPackTest.kt:69:            val dir = File(root, "ECU_20261116_174800").also { record(it) }
+  rx-session\src\jvmTest\kotlin\rx\session\XblPackTest.kt:70:            val out = File(root, "ride.xbl")
+  rx-session\src\jvmTest\kotlin\rx\session\XblPackTest.kt:71:            XblPack.pack(Path(dir.path), Path(out.path), Path(root.path, "staging"), 
+ShareExport.Mode.DIAGNOSTIC, "ReX test")
+  rx-session\src\jvmTest\kotlin\rx\session\XblPackTest.kt:72:            assertFalse(File(root, "staging").exists(), "staging is cleaned up")
+  rx-session\src\jvmTest\kotlin\rx\session\XblPackTest.kt:73:
+  rx-session\src\jvmTest\kotlin\rx\session\XblPackTest.kt:74:            val b = out.readBytes()
+  rx-session\src\jvmTest\kotlin\rx\session\XblPackTest.kt:80:                val names = z.entries().asSequence().map { it.name }.toList()
+  rx-session\src\jvmTest\kotlin\rx\session\XblPackTest.kt:81:                assertEquals(listOf("mimetype", "manifest.json", "meta.json", "frames.rxraw", 
+"decoded.loga", "events.jsonl", "writes.jsonl"), names)
+> rx-session\src\jvmTest\kotlin\rx\session\XblPackTest.kt:82:                fun read(n: String) = z.getInputStream(z.getEntry(n)).use { it.readBytes() }
+  rx-session\src\jvmTest\kotlin\rx\session\XblPackTest.kt:83:                // 壓縮後解回來跟錄製一模一樣（診斷模式不改內容）
+> rx-session\src\jvmTest\kotlin\rx\session\XblPackTest.kt:84:                assertContentEquals(File(dir, "decoded.loga").readBytes(), read("decoded.loga"))
+  rx-session\src\jvmTest\kotlin\rx\session\XblPackTest.kt:85:                assertTrue(z.getEntry("decoded.loga").compressedSize < 
+z.getEntry("decoded.loga").size)
+> rx-session\src\jvmTest\kotlin\rx\session\XblPackTest.kt:86:                val manifest = JsonLine.parseObject(read("manifest.json").decodeToString(), nested = 
+true)!!
+  rx-session\src\jvmTest\kotlin\rx\session\XblPackTest.kt:87:                assertEquals("xbl-1", manifest["format"])
+  rx-session\src\jvmTest\kotlin\rx\session\XblPackTest.kt:88:                assertEquals("full", manifest["mode"])
+  rx-session\src\jvmTest\kotlin\rx\session\XblPackTest.kt:89:                @Suppress("UNCHECKED_CAST") val vehicle = manifest["vehicle"] as Map<String, Any?>
+  rx-session\src\jvmTest\kotlin\rx\session\XblPackTest.kt:90:                assertEquals("Mini X", vehicle["platform"]); assertEquals("AMX", 
+vehicle["map_type"]); assertEquals("05_18_10_01", vehicle["table_id"])
+  rx-session\src\jvmTest\kotlin\rx\session\XblPackTest.kt:91:                assertEquals("17", (vehicle["c"] as JsonLine.Num).text)
+  rx-session\src\jvmTest\kotlin\rx\session\XblPackTest.kt:92:                @Suppress("UNCHECKED_CAST") val files = manifest["files"] as Map<String, Any?>
+> rx-session\src\jvmTest\kotlin\rx\session\XblPackTest.kt:93:                for (n in names.drop(2)) assertEquals(sha(read(n)), files[n], n)
+> rx-session\src\jvmTest\kotlin\rx\session\XblPackTest.kt:94:                val writes = read("writes.jsonl").decodeToString().lines().filter { it.isNotBlank() 
+}.map { JsonLine.parseObject(it)!! }
+  rx-session\src\jvmTest\kotlin\rx\session\XblPackTest.kt:95:                assertEquals(listOf("table 1230", "MAP switch", "table 21", "table 1", "table 2"), 
+writes.map { it["what"] })
+  rx-session\src\jvmTest\kotlin\rx\session\XblPackTest.kt:96:                val results = writes.map { it["result"] as String }
+  rx-session\src\jvmTest\kotlin\rx\session\XblPackTest.kt:97:                assertEquals("ack", results[0]); assertTrue(results[1].startsWith("abort 
+0x06010004"), results[1]); assertEquals("no reply", results[2])
+  rx-session\src\jvmTest\kotlin\rx\session\XblPackTest.kt:98:                assertEquals("ack", results[3]); assertEquals("010203040506070809", 
+writes[3]["data"]); assertEquals("block", writes[3]["kind"])
+  rx-session\src\jvmTest\kotlin\rx\session\XblPackTest.kt:99:                assertTrue(results[4].startsWith("abort 0x06010004"), results[4])
+  rx-session\src\jvmTest\kotlin\rx\session\XblPackTest.kt:100:                assertEquals("01", writes[0]["data"]); assertEquals("08", writes[0]["before"]); 
+assertEquals("7780", writes[2]["data"])
+  rx-session\src\jvmTest\kotlin\rx\session\XblPackTest.kt:101:                assertEquals(null, writes[2]["before"])
+  rx-session\src\jvmTest\kotlin\rx\session\XblPackTest.kt:102:                assertEquals("9.0", (writes[0]["t_ms"] as JsonLine.Num).text)
+  xb-calui\src\commonMain\kotlin\xb\calui\CalHost.kt:59:     * 允許清單、連線檢查同 [command]。
+  xb-calui\src\commonMain\kotlin\xb\calui\CalHost.kt:60:     */
+> xb-calui\src\commonMain\kotlin\xb\calui\CalHost.kt:61:    suspend fun commandThenRead(index: Int, sub: Int, value: Long, bytes: Int, ids: List<Int>, settleMs: 
+Long): LiveTuning.CommandRead
+  xb-calui\src\commonMain\kotlin\xb\calui\CalHost.kt:62:    /** 讀一個不是調校表的物件（保養資訊 0x200F、狀態字 0x2000…）。回傳資料（little-endian）或失敗。 */
+  xb-calui\src\commonMain\kotlin\xb\calui\CalHost.kt:63:    suspend fun readObject(index: Int, sub: Int): Result<ByteArray>
+  xb-calui\src\commonMain\kotlin\xb\calui\CalHost.kt:64:    /**
+  xb-calui\src\commonMain\kotlin\xb\calui\CalHost.kt:65:     * 送一個非 SDO 的廠商 CAN 訊框（ECU 燈效 0x689、每缸 AFR 讀取 0x680 `62`）。[reply]：要等的回應 CAN id、
+  xb-calui\src\commonMain\kotlin\xb\calui\CalHost.kt:66:     * [count] 筆（符合 [match]），收齊回傳各筆資料；不等回應就給 null。宿主只放行 [CalCommands.rawAllowed] 的訊框。
+  xb-calui\src\commonMain\kotlin\xb\calui\CalHost.kt:67:     */
+  xb-calui\src\commonMain\kotlin\xb\calui\CalHost.kt:68:    suspend fun raw(canId: Int, data: ByteArray, reply: Int?, count: Int = 1, timeoutMs: Long = 1500, 
+match: (ByteArray) -> Boolean = { true }): Result<List<ByteArray>>
+  xb-calui\src\commonMain\kotlin\xb\calui\CalHost.kt:69:
+  xb-calui\src\commonMain\kotlin\xb\calui\PagesEngine.kt:433:            if (!host.online) return@go s("cal_need_online")
+  xb-calui\src\commonMain\kotlin\xb\calui\PagesEngine.kt:434:            if (!ids.all { host.has(it) }) return@go CalText.format("cal_missing", host.lang, 
+ids.filter { !host.has(it) }.joinToString("、"))
+> xb-calui\src\commonMain\kotlin\xb\calui\PagesEngine.kt:435:            val r = host.commandThenRead(0x2009, 0, 1, 1, ids, settleMs = 300) // 韌體在下一輪主迴圈才處理旗標
+  xb-calui\src\commonMain\kotlin\xb\calui\PagesEngine.kt:436:            when {
+  xb-calui\src\commonMain\kotlin\xb\calui\PagesEngine.kt:437:                !r.sent -> r.command ?: s("cal_need_online")
+  xb-calui\src\commonMain\kotlin\xb\calui\PagesEngine.kt:438:                r.failed.isNotEmpty() -> CalText.format("cal_clearlearn_refresh_failed", host.lang,
+  xb-calui\src\commonMain\kotlin\xb\calui\PagesEngine.kt:439:                    r.failed.entries.joinToString("; ") { "${host.tableTitle(it.key)}: ${it.value}" 
+})
+  xb-calui\src\commonMain\kotlin\xb\calui\PagesEngine.kt:440:                r.command != null -> CalText.format("cal_clearlearn_unconfirmed", host.lang, 
+r.command.orEmpty())
+  xb-calui\src\commonMain\kotlin\xb\calui\PagesEngine.kt:441:                else -> s("cal_clearlearn_done")
+  xb-calui\src\commonMain\kotlin\xb\calui\PagesEngine.kt:442:            }
+  xb-calui\src\commonMain\kotlin\xb\calui\PagesEngine.kt:443:        }
+  xb-calui\src\commonMain\kotlin\xb\calui\PagesVehicle.kt:211:    fun wire(m: Int) = if (m == 7) 6 else m - 1
+  xb-calui\src\commonMain\kotlin\xb\calui\PagesVehicle.kt:212:    fun ui(w: Int, d: Int) = if (d == 2 && w == 6) 7 else w + 1
+> xb-calui\src\commonMain\kotlin\xb\calui\PagesVehicle.kt:213:    suspend fun read(d: Int) {
+  xb-calui\src\commonMain\kotlin\xb\calui\PagesVehicle.kt:214:        val r = host.raw(0x689, byteArrayOf(0xF0.toByte(), (d - 1).toByte()), reply = 0x6A9, count 
+= 1, timeoutMs = 1500) {
+  xb-calui\src\commonMain\kotlin\xb\calui\PagesVehicle.kt:215:            it.size >= 7 && (it[0].toInt() and 0xFF) == 0xF1 && (it[1].toInt() and 0xFF) == d - 1
+  xb-calui\src\commonMain\kotlin\xb\calui\PagesVehicle.kt:216:        }
+  xb-calui\src\commonMain\kotlin\xb\calui\PagesVehicle.kt:217:        r.onSuccess { f -> val b = f.first().map { it.toInt() and 0xFF }; state[d - 1] = 
+listOf(ui(b[2], d), b[3], b[4], b[5], b[6]); known = known + d }
+  xb-calui\src\commonMain\kotlin\xb\calui\PagesVehicle.kt:218:            .onFailure { msg.text = it.message }
+  xb-calui\src\commonMain\kotlin\xb\calui\PagesVehicle.kt:219:    }
+  xb-calui\src\commonMain\kotlin\xb\calui\PagesVehicle.kt:220:    var lastSend by remember { mutableStateOf(0L) }
+  xb-calui\src\commonMain\kotlin\xb\calui\PagesVehicle.kt:221:    fun send(d: Int) = scope.launch {
+  xb-calui\src\commonMain\kotlin\xb\calui\PagesVehicle.kt:224:        r.onFailure { msg.text = it.message }
+  xb-calui\src\commonMain\kotlin\xb\calui\PagesVehicle.kt:225:    }
+> xb-calui\src\commonMain\kotlin\xb\calui\PagesVehicle.kt:226:    LaunchedEffect(host.online) { if (host.online) { read(1); if (!single) read(2) } }
+  xb-calui\src\commonMain\kotlin\xb\calui\PagesVehicle.kt:227:    CalFrame(host, title, emptyList(), listOf(34, 27, 33, 29), onBack, msg, header = {
+  xb-calui\src\commonMain\kotlin\xb\calui\PagesVehicle.kt:228:        val names = listOf(s("RGB_WiFi_Title")) + if (single) emptyList() else 
+listOf(s("RGB_Logo_Title"))
+  xb-calui\src\commonMain\kotlin\xb\calui\PagesVehicle.kt:229:        TabBar(names, dev - 1) { dev = (it + 1).coerceIn(1, names.size) }
+  xb-calui\src\commonMain\kotlin\xb\calui\PagesVehicle.kt:230:    }) {
+  xb-calui\src\commonMain\kotlin\xb\calui\PagesVehicle.kt:231:        if (!host.online) { Warn(s("cal_need_online")); return@CalFrame }
+  xb-calui\src\commonMain\kotlin\xb\calui\PagesVehicle.kt:232:        val v = state[dev - 1]
+  xb-calui\src\commonMain\kotlin\xb\calui\PagesVehicle.kt:233:        Card {
+  xb-calui\src\commonMain\kotlin\xb\calui\PagesVehicle.kt:234:            val modes = (if (dev == 1) listOf(1, 2, 3, 4, 5, 6) else listOf(1, 2, 3, 4, 5, 7))
+  xb-link\src\commonMain\kotlin\xb\link\EcuSync.kt:83:    suspend fun identity(link: SdoPort): EcuIdentity {
+  xb-link\src\commonMain\kotlin\xb\link\EcuSync.kt:84:        suspend fun u16(sub: Int): Int? = runCatching {
+> xb-link\src\commonMain\kotlin\xb\link\EcuSync.kt:85:            val d = link.read(0x1018, sub, block = false)
+  xb-link\src\commonMain\kotlin\xb\link\EcuSync.kt:86:            if (d.isEmpty()) null else (d[0].toInt() and 0xFF) or (if (d.size > 1) (d[1].toInt() and 0xFF) 
+shl 8 else 0)
+  xb-link\src\commonMain\kotlin\xb\link\EcuSync.kt:87:        }.getOrNull()
+> xb-link\src\commonMain\kotlin\xb\link\EcuSync.kt:88:        val name = runCatching { link.read(0x1008, 0, block = false).decodeToString().trimEnd('\u0000') 
+}.getOrNull()
+> xb-link\src\commonMain\kotlin\xb\link\EcuSync.kt:89:        val tableId = runCatching { link.read(TABLE_BASE + TABLE_ID, 0, block = false) 
+}.getOrNull()?.takeIf { it.size == 4 }?.let { d ->
+  xb-link\src\commonMain\kotlin\xb\link\EcuSync.kt:90:            tableIdText((0 until 4).fold(0L) { a, i -> a or ((d[i].toLong() and 0xFF) shl (8 * i)) })
+  xb-link\src\commonMain\kotlin\xb\link\EcuSync.kt:91:        }
+  xb-link\src\commonMain\kotlin\xb\link\EcuSync.kt:92:        return EcuIdentity(u16(6), u16(7), u16(8), u16(9), name, tableId)
+  xb-link\src\commonMain\kotlin\xb\link\EcuSync.kt:93:    }
+  xb-link\src\commonMain\kotlin\xb\link\EcuSync.kt:94:
+  xb-link\src\commonMain\kotlin\xb\link\EcuSync.kt:95:    /** 車種代號在 ECU 上的表號。 */
+  xb-link\src\commonMain\kotlin\xb\link\EcuSync.kt:96:    const val TABLE_ID = 1001
+  xb-link\src\commonMain\kotlin\xb\link\EcuSync.kt:97:
+  xb-link\src\commonMain\kotlin\xb\link\EcuSync.kt:136:        for (r in 0 until def.storedRows) {
+  xb-link\src\commonMain\kotlin\xb\link\EcuSync.kt:137:            val bytes = try {
+> xb-link\src\commonMain\kotlin\xb\link\EcuSync.kt:138:                link.read(index(def), r, block = !small)
+  xb-link\src\commonMain\kotlin\xb\link\EcuSync.kt:139:            } catch (e: SdoAbortException) {
+  xb-link\src\commonMain\kotlin\xb\link\EcuSync.kt:140:                return TableRead.Failed(def, e.abort.toString(), e.abort.code)
+  xb-link\src\commonMain\kotlin\xb\link\EcuSync.kt:141:            }
+  xb-link\src\commonMain\kotlin\xb\link\EcuSync.kt:142:            if (bytes.size != rowBytes(def)) return TableRead.Failed(def, "row $r: ECU returned 
+${bytes.size} bytes, expected ${rowBytes(def)}")
+  xb-link\src\commonMain\kotlin\xb\link\EcuSync.kt:143:            rows += decodeRow(def, bytes)
+  xb-link\src\commonMain\kotlin\xb\link\EcuSync.kt:144:        }
+  xb-link\src\commonMain\kotlin\xb\link\EcuSync.kt:145:        return TableRead.Ok(def, rows)
+  xb-link\src\commonMain\kotlin\xb\link\EcuSync.kt:146:    }
+  xb-link\src\commonMain\kotlin\xb\link\LiveTuning.kt:74:     * [read]＝重讀成功、已換進編輯器的表；[failed]＝重讀失敗的原因（這些表鎖著不能寫，[readTable] 成功才解開）。
+  xb-link\src\commonMain\kotlin\xb\link\LiveTuning.kt:75:     */
+> xb-link\src\commonMain\kotlin\xb\link\LiveTuning.kt:76:    class CommandRead(val sent: Boolean, val command: String?, val read: List<Int>, val failed: Map<Int, 
+String>) {
+  xb-link\src\commonMain\kotlin\xb\link\LiveTuning.kt:77:        val ok: Boolean get() = sent && command == null && failed.isEmpty()
+> xb-link\src\commonMain\kotlin\xb\link\LiveTuning.kt:78:        companion object { fun notSent(reason: String) = CommandRead(false, reason, emptyList(), 
+emptyMap()) }
+  xb-link\src\commonMain\kotlin\xb\link\LiveTuning.kt:79:    }
+  xb-link\src\commonMain\kotlin\xb\link\LiveTuning.kt:80:
+  xb-link\src\commonMain\kotlin\xb\link\LiveTuning.kt:81:    /** 所有內部狀態只在這個排程上改（一次一個協程）。 */
+  xb-link\src\commonMain\kotlin\xb\link\LiveTuning.kt:82:    private val serial = Dispatchers.Default.limitedParallelism(1)
+  xb-link\src\commonMain\kotlin\xb\link\LiveTuning.kt:83:
+  xb-link\src\commonMain\kotlin\xb\link\LiveTuning.kt:84:    private val _ecu = MutableStateFlow<Map<Int, List<LongArray>>>(snapshot.ok.associate { it.def.absId 
+to it.rows.map { r -> r.copyOf() } })
+  xb-link\src\commonMain\kotlin\xb\link\LiveTuning.kt:85:    /** ECU 上每張表目前的值（最後一次確認的）。只有讀得到的表。 */
+  xb-link\src\commonMain\kotlin\xb\link\LiveTuning.kt:86:    val ecu: StateFlow<Map<Int, List<LongArray>>> = _ecu
+  xb-link\src\commonMain\kotlin\xb\link\LiveTuning.kt:232:     * [ids] 每一張都要在 ECU 上讀得到，否則不送。
+  xb-link\src\commonMain\kotlin\xb\link\LiveTuning.kt:233:     */
+> xb-link\src\commonMain\kotlin\xb\link\LiveTuning.kt:234:    suspend fun commandThenRead(
+  xb-link\src\commonMain\kotlin\xb\link\LiveTuning.kt:235:        ids: List<Int>, settleMs: Long, attempts: Int = 3, retryDelayMs: Long = 300,
+  xb-link\src\commonMain\kotlin\xb\link\LiveTuning.kt:236:        command: suspend () -> String?, apply: suspend (Int, List<LongArray>) -> Unit,
+  xb-link\src\commonMain\kotlin\xb\link\LiveTuning.kt:237:    ): CommandRead {
+  xb-link\src\commonMain\kotlin\xb\link\LiveTuning.kt:238:        require(attempts >= 1 && retryDelayMs >= 0 && settleMs >= 0)
+  xb-link\src\commonMain\kotlin\xb\link\LiveTuning.kt:239:        var sent = false
+  xb-link\src\commonMain\kotlin\xb\link\LiveTuning.kt:240:        val done = ArrayList<Int>()
+  xb-link\src\commonMain\kotlin\xb\link\LiveTuning.kt:241:        val op = spawnAsync {
+  xb-link\src\commonMain\kotlin\xb\link\LiveTuning.kt:242:            val missing = ids.firstOrNull { tune.definition(it) == null || it !in _ecu.value }
+  xb-link\src\commonMain\kotlin\xb\link\LiveTuning.kt:287:                        }
+  xb-link\src\commonMain\kotlin\xb\link\LiveTuning.kt:288:                    }
+> xb-link\src\commonMain\kotlin\xb\link\LiveTuning.kt:289:                    CommandRead(true, r, done.toList(), failed)
+  xb-link\src\commonMain\kotlin\xb\link\LiveTuning.kt:290:                } finally {
+  xb-link\src\commonMain\kotlin\xb\link\LiveTuning.kt:291:                    // 中斷（關閉、整包寫入前停止即時調校）：還沒重讀的表維持鎖住，標成沒確定
+  xb-link\src\commonMain\kotlin\xb\link\LiveTuning.kt:292:                    for (id in waiting) if (_states.value[id] !is TableState.Refused) setState(id, 
+TableState.Failed("not re-read after the ECU command"))
+  xb-link\src\commonMain\kotlin\xb\link\LiveTuning.kt:293:                }
+  xb-link\src\commonMain\kotlin\xb\link\LiveTuning.kt:294:            } } finally {
+  xb-link\src\commonMain\kotlin\xb\link\LiveTuning.kt:295:                // 還沒拿到寫入鎖就被中斷：命令沒送，解開、狀態照舊（等的期間正在寫的表自己改過的狀態不動）
+  xb-link\src\commonMain\kotlin\xb\link\LiveTuning.kt:296:                if (!reached) {
+  xb-link\src\commonMain\kotlin\xb\link\LiveTuning.kt:297:                    _held.update { it - ids }
+  xb-link\src\commonMain\kotlin\xb\link\LiveTuning.kt:303:            currentCoroutineContext().ensureActive()
+  xb-link\src\commonMain\kotlin\xb\link\LiveTuning.kt:304:            // 工作被 [close] 中斷，呼叫的人還在：照實回報
+> xb-link\src\commonMain\kotlin\xb\link\LiveTuning.kt:305:            CommandRead(sent, null, done.toList(), ids.filter { it !in done }.associateWith { "live 
+tuning stopped before the re-read" })
+  xb-link\src\commonMain\kotlin\xb\link\LiveTuning.kt:306:        }
+  xb-link\src\commonMain\kotlin\xb\link\LiveTuning.kt:307:    }
+  xb-link\src\commonMain\kotlin\xb\link\LiveTuning.kt:308:
+  xb-link\src\commonMain\kotlin\xb\link\LiveTuning.kt:309:    private fun refusal(code: Long) = code == 0x06010004L || code == 0x06010002L || code == 0x06010003L
+  xb-link\src\commonMain\kotlin\xb\link\LiveTuning.kt:310:
+  xb-link\src\commonMain\kotlin\xb\link\LiveTuning.kt:311:    private suspend fun flush(absId: Int, everyRowAsked: Boolean = false) {
+  xb-link\src\commonMain\kotlin\xb\link\LiveTuning.kt:312:        sendLock.withLock {
+  xb-link\src\commonMain\kotlin\xb\link\LiveTuning.kt:313:            // 不確定的表：每一列都重寫，讀回一致才算解決
+  xb-link\src\commonMain\kotlin\xb\link\LiveTuning.kt:336:                    _touched.update { it + absId }
+  xb-link\src\commonMain\kotlin\xb\link\LiveTuning.kt:337:                    link.write(EcuSync.index(def), r, EcuSync.encodeRow(def, mine[r]))
+> xb-link\src\commonMain\kotlin\xb\link\LiveTuning.kt:338:                    val back = EcuSync.decodeRow(def, link.read(EcuSync.index(def), r, block = !small))
+  xb-link\src\commonMain\kotlin\xb\link\LiveTuning.kt:339:                    confirmed[r] = back
+  xb-link\src\commonMain\kotlin\xb\link\LiveTuning.kt:340:                    mismatched += back.indices.count { back[it] != mine[r][it] }
+  xb-link\src\commonMain\kotlin\xb\link\LiveTuning.kt:341:                    _written.update { (a, b) -> (a + 1) to (b + mine[r].indices.count { mine[r][it] != 
+ecu[r][it] }) }
+  xb-link\src\commonMain\kotlin\xb\link\LiveTuning.kt:342:                }
+  xb-link\src\commonMain\kotlin\xb\link\LiveTuning.kt:343:            } catch (e: SdoAbortException) {
+  xb-link\src\commonMain\kotlin\xb\link\LiveTuning.kt:344:                setEcu(absId, confirmed)
+  xb-link\src\commonMain\kotlin\xb\link\LiveTuning.kt:345:                uncertain += absId
+  xb-link\src\commonMain\kotlin\xb\link\LiveTuning.kt:346:                log("${def.name}: ECU refused (${e.abort})")
+  xb-link\src\commonMain\kotlin\xb\link\LiveTuning.kt:382:        try {
+  xb-link\src\commonMain\kotlin\xb\link\LiveTuning.kt:383:            for (r in rows) {
+> xb-link\src\commonMain\kotlin\xb\link\LiveTuning.kt:384:                val back = EcuSync.decodeRow(def, link.read(EcuSync.index(def), r, block = 
+EcuSync.rowBytes(def) > 4))
+  xb-link\src\commonMain\kotlin\xb\link\LiveTuning.kt:385:                changed += back.indices.count { back[it] != ecu[r][it] }
+  xb-link\src\commonMain\kotlin\xb\link\LiveTuning.kt:386:                ecu[r] = back
+  xb-link\src\commonMain\kotlin\xb\link\LiveTuning.kt:387:            }
+  xb-link\src\commonMain\kotlin\xb\link\LiveTuning.kt:388:        } catch (e: Exception) {
+  xb-link\src\commonMain\kotlin\xb\link\LiveTuning.kt:389:            if (e is kotlinx.coroutines.CancellationException) throw e
+  xb-link\src\commonMain\kotlin\xb\link\LiveTuning.kt:390:            log("${def.name}: verify read failed: ${e.message}")
+  xb-link\src\commonMain\kotlin\xb\link\LiveTuning.kt:391:            return@withLock
+  xb-link\src\commonMain\kotlin\xb\link\LiveTuning.kt:392:        }
+  xb-link\src\commonMain\kotlin\xb\link\LiveTuning.kt:505:                link.write(EcuSync.index(def), r, EcuSync.encodeRow(def, off[r]))
+  xb-link\src\commonMain\kotlin\xb\link\LiveTuning.kt:506:            }
+> xb-link\src\commonMain\kotlin\xb\link\LiveTuning.kt:507:            for (r in off.indices) back[r] = EcuSync.decodeRow(def, link.read(EcuSync.index(def), r, 
+block = !small))
+  xb-link\src\commonMain\kotlin\xb\link\LiveTuning.kt:508:            setEcu(absId, back)
+  xb-link\src\commonMain\kotlin\xb\link\LiveTuning.kt:509:            if (back.all { row -> row.all { it == 0L } }) null else "read back on"
+  xb-link\src\commonMain\kotlin\xb\link\LiveTuning.kt:510:        } catch (e: SdoAbortException) {
+  xb-link\src\commonMain\kotlin\xb\link\LiveTuning.kt:511:            setState(absId, if (refusal(e.abort.code)) TableState.Refused(e.abort.toString()) else 
+TableState.Failed(e.abort.toString()))
+  xb-link\src\commonMain\kotlin\xb\link\LiveTuning.kt:512:            e.abort.toString()
+  xb-link\src\commonMain\kotlin\xb\link\LiveTuning.kt:513:        } catch (e: Exception) {
+  xb-link\src\commonMain\kotlin\xb\link\LiveTuning.kt:514:            if (e is kotlinx.coroutines.CancellationException) throw e
+  xb-link\src\commonMain\kotlin\xb\link\LiveTuning.kt:515:            e.message ?: e::class.simpleName ?: "error"
+  xb-link\src\commonMain\kotlin\xb\link\LiveTuning.kt:546:            var diff = 0
+  xb-link\src\commonMain\kotlin\xb\link\LiveTuning.kt:547:            for (r in rows.indices) {
+> xb-link\src\commonMain\kotlin\xb\link\LiveTuning.kt:548:                val back = EcuSync.decodeRow(def, link.read(EcuSync.index(def), r, block = !small))
+  xb-link\src\commonMain\kotlin\xb\link\LiveTuning.kt:549:                now[r] = back
+  xb-link\src\commonMain\kotlin\xb\link\LiveTuning.kt:550:                diff += back.indices.count { back[it] != rows[r][it] }
+  xb-link\src\commonMain\kotlin\xb\link\LiveTuning.kt:551:            }
+  xb-link\src\commonMain\kotlin\xb\link\LiveTuning.kt:552:            setEcu(absId, now)
+  xb-link\src\commonMain\kotlin\xb\link\LiveTuning.kt:553:            if (diff == 0) {
+  xb-link\src\commonMain\kotlin\xb\link\LiveTuning.kt:554:                uncertain.remove(absId)
+  xb-link\src\commonMain\kotlin\xb\link\LiveTuning.kt:555:                // 命令後鎖著的表：ECU 上已是備份值，但編輯器還沒換，維持鎖住、標成要重讀（功能頁的重讀鈕才看得到）
+  xb-link\src\commonMain\kotlin\xb\link\LiveTuning.kt:556:                setState(absId, when {
+  xb-link\src\jvmTest\kotlin\xb\link\LiveTuningSafetyTest.kt:57:        var writes = 0
+  xb-link\src\jvmTest\kotlin\xb\link\LiveTuningSafetyTest.kt:58:        val port = object : SdoPort {
+> xb-link\src\jvmTest\kotlin\xb\link\LiveTuningSafetyTest.kt:59:            override suspend fun read(index: Int, sub: Int, block: Boolean): ByteArray {
+  xb-link\src\jvmTest\kotlin\xb\link\LiveTuningSafetyTest.kt:60:                check(!readsFail) { "synthetic read-back failure" }
+  xb-link\src\jvmTest\kotlin\xb\link\LiveTuningSafetyTest.kt:61:                return byteArrayOf(11)
+  xb-link\src\jvmTest\kotlin\xb\link\LiveTuningSafetyTest.kt:62:            }
+  xb-link\src\jvmTest\kotlin\xb\link\LiveTuningSafetyTest.kt:63:            override suspend fun write(index: Int, sub: Int, data: ByteArray) { writes++ }
+  xb-link\src\jvmTest\kotlin\xb\link\LiveTuningSafetyTest.kt:64:        }
+  xb-link\src\jvmTest\kotlin\xb\link\LiveTuningSafetyTest.kt:65:        val live = LiveTuning(port, t, snapshot, this)
+  xb-link\src\jvmTest\kotlin\xb\link\LiveTuningSafetyTest.kt:66:        try {
+  xb-link\src\jvmTest\kotlin\xb\link\LiveTuningSafetyTest.kt:67:            t.setRaw(1, Cell(0, 0), 11)
+  xb-link\src\jvmTest\kotlin\xb\link\LiveTuningSafetyTest.kt:84:        val writeStarted = CompletableDeferred<Unit>()
+  xb-link\src\jvmTest\kotlin\xb\link\LiveTuningSafetyTest.kt:85:        val readStarted = CompletableDeferred<Unit>()
+> xb-link\src\jvmTest\kotlin\xb\link\LiveTuningSafetyTest.kt:86:        override suspend fun read(index: Int, sub: Int, block: Boolean): ByteArray {
+  xb-link\src\jvmTest\kotlin\xb\link\LiveTuningSafetyTest.kt:87:            readStarted.complete(Unit)
+  xb-link\src\jvmTest\kotlin\xb\link\LiveTuningSafetyTest.kt:88:            holdRead?.await()
+  xb-link\src\jvmTest\kotlin\xb\link\LiveTuningSafetyTest.kt:89:            check(!readsFail) { "synthetic read-back failure" }
+  xb-link\src\jvmTest\kotlin\xb\link\LiveTuningSafetyTest.kt:90:            return byteArrayOf(value.toByte())
+  xb-link\src\jvmTest\kotlin\xb\link\LiveTuningSafetyTest.kt:91:        }
+  xb-link\src\jvmTest\kotlin\xb\link\LiveTuningSafetyTest.kt:92:        override suspend fun write(index: Int, sub: Int, data: ByteArray) {
+  xb-link\src\jvmTest\kotlin\xb\link\LiveTuningSafetyTest.kt:93:            writeStarted.complete(Unit)
+  xb-link\src\jvmTest\kotlin\xb\link\LiveTuningSafetyTest.kt:94:            holdWrite?.await()
+  xb-link\src\jvmTest\kotlin\xb\link\LiveTuningSafetyTest.kt:100:    private class BusyAfterWrite(val value: Long, var timeouts: Int) : SdoPort {
+  xb-link\src\jvmTest\kotlin\xb\link\LiveTuningSafetyTest.kt:101:        var reads = 0
+> xb-link\src\jvmTest\kotlin\xb\link\LiveTuningSafetyTest.kt:102:        override suspend fun read(index: Int, sub: Int, block: Boolean): ByteArray {
+  xb-link\src\jvmTest\kotlin\xb\link\LiveTuningSafetyTest.kt:103:            reads++
+  xb-link\src\jvmTest\kotlin\xb\link\LiveTuningSafetyTest.kt:104:            if (timeouts > 0) { timeouts--; throw rx.protocol.IOException("read 
+0x${index.toString(16)}/$sub: no reply in 1500 ms") }
+  xb-link\src\jvmTest\kotlin\xb\link\LiveTuningSafetyTest.kt:105:            return byteArrayOf(value.toByte())
+  xb-link\src\jvmTest\kotlin\xb\link\LiveTuningSafetyTest.kt:106:        }
+  xb-link\src\jvmTest\kotlin\xb\link\LiveTuningSafetyTest.kt:107:        override suspend fun write(index: Int, sub: Int, data: ByteArray) = error("read only")
+  xb-link\src\jvmTest\kotlin\xb\link\LiveTuningSafetyTest.kt:108:    }
+  xb-link\src\jvmTest\kotlin\xb\link\LiveTuningSafetyTest.kt:109:
+  xb-link\src\jvmTest\kotlin\xb\link\LiveTuningSafetyTest.kt:110:    /** AMC 寫完的讀回：逾時要等一下重讀，不能第一次沒回就判失敗。 */
+  xb-link\src\jvmTest\kotlin\xb\link\LiveTuningSafetyTest.kt:227:            t.setRaw(1, Cell(0, 0), 11); live.onEdited(1)
+  xb-link\src\jvmTest\kotlin\xb\link\LiveTuningSafetyTest.kt:228:            withTimeout(5_000) { ecu.writeStarted.await() }
+> xb-link\src\jvmTest\kotlin\xb\link\LiveTuningSafetyTest.kt:229:            val clear = async { live.commandThenRead(listOf(1), settleMs = 1, retryDelayMs = 1, 
+command = clearCommand(ecu), apply = applyTo(t)) }
+  xb-link\src\jvmTest\kotlin\xb\link\LiveTuningSafetyTest.kt:230:            delay(50)
+  xb-link\src\jvmTest\kotlin\xb\link\LiveTuningSafetyTest.kt:231:            assertFalse(clear.isCompleted) // 等寫入鎖
+  xb-link\src\jvmTest\kotlin\xb\link\LiveTuningSafetyTest.kt:232:            // 等鎖的期間就不能寫：這時的改動不能在清除之後送出去
+  xb-link\src\jvmTest\kotlin\xb\link\LiveTuningSafetyTest.kt:233:            assertFalse(live.writable(1))
+  xb-link\src\jvmTest\kotlin\xb\link\LiveTuningSafetyTest.kt:234:            t.setRaw(1, Cell(0, 0), 13); live.onEdited(1)
+  xb-link\src\jvmTest\kotlin\xb\link\LiveTuningSafetyTest.kt:235:            ecu.holdWrite!!.complete(Unit)
+  xb-link\src\jvmTest\kotlin\xb\link\LiveTuningSafetyTest.kt:236:            val r = withTimeout(5_000) { clear.await() }
+  xb-link\src\jvmTest\kotlin\xb\link\LiveTuningSafetyTest.kt:237:            delay(150)
+  xb-link\src\jvmTest\kotlin\xb\link\LiveTuningSafetyTest.kt:261:            val inCommand = CompletableDeferred<Unit>(); val release = 
+CompletableDeferred<Unit>()
+  xb-link\src\jvmTest\kotlin\xb\link\LiveTuningSafetyTest.kt:262:            val clear = async {
+> xb-link\src\jvmTest\kotlin\xb\link\LiveTuningSafetyTest.kt:263:                live.commandThenRead(listOf(1), settleMs = 1, retryDelayMs = 1, command = {
+  xb-link\src\jvmTest\kotlin\xb\link\LiveTuningSafetyTest.kt:264:                    inCommand.complete(Unit); release.await(); ecu.value = 0x80; null
+  xb-link\src\jvmTest\kotlin\xb\link\LiveTuningSafetyTest.kt:265:                }, apply = applyTo(t))
+  xb-link\src\jvmTest\kotlin\xb\link\LiveTuningSafetyTest.kt:266:            }
+  xb-link\src\jvmTest\kotlin\xb\link\LiveTuningSafetyTest.kt:267:            withTimeout(5_000) { live.held.first { 1 in it } }
+  xb-link\src\jvmTest\kotlin\xb\link\LiveTuningSafetyTest.kt:268:            assertFalse(live.writable(1))
+  xb-link\src\jvmTest\kotlin\xb\link\LiveTuningSafetyTest.kt:269:            ecu.holdRead!!.complete(Unit)
+  xb-link\src\jvmTest\kotlin\xb\link\LiveTuningSafetyTest.kt:270:            assertTrue(withTimeout(5_000) { read.await() }.isSuccess)
+  xb-link\src\jvmTest\kotlin\xb\link\LiveTuningSafetyTest.kt:271:            withTimeout(5_000) { inCommand.await() }
+  xb-link\src\jvmTest\kotlin\xb\link\LiveTuningSafetyTest.kt:292:        try {
+  xb-link\src\jvmTest\kotlin\xb\link\LiveTuningSafetyTest.kt:293:            val block = async(Dispatchers.IO) {
+> xb-link\src\jvmTest\kotlin\xb\link\LiveTuningSafetyTest.kt:294:                live.commandThenRead(listOf(2), settleMs = 0, retryDelayMs = 1, command = { null 
+}, apply = { id, rows ->
+  xb-link\src\jvmTest\kotlin\xb\link\LiveTuningSafetyTest.kt:295:                    entered.countDown(); gate.await(); check(t.loadRows(id, rows))
+  xb-link\src\jvmTest\kotlin\xb\link\LiveTuningSafetyTest.kt:296:                })
+  xb-link\src\jvmTest\kotlin\xb\link\LiveTuningSafetyTest.kt:297:            }
+  xb-link\src\jvmTest\kotlin\xb\link\LiveTuningSafetyTest.kt:298:            withContext(Dispatchers.IO) { assertTrue(entered.await(5, 
+java.util.concurrent.TimeUnit.SECONDS)) }
+  xb-link\src\jvmTest\kotlin\xb\link\LiveTuningSafetyTest.kt:299:            // 不分派地開始：回到這裡時清除已經排上排程（執行緒卡著，還沒鎖表）
+  xb-link\src\jvmTest\kotlin\xb\link\LiveTuningSafetyTest.kt:300:            val clear = async(start = kotlinx.coroutines.CoroutineStart.UNDISPATCHED) {
+> xb-link\src\jvmTest\kotlin\xb\link\LiveTuningSafetyTest.kt:301:                live.commandThenRead(listOf(1), settleMs = 1, retryDelayMs = 1, command = { 
+ecu.fuel = 0x80; null }, apply = applyTo(t))
+  xb-link\src\jvmTest\kotlin\xb\link\LiveTuningSafetyTest.kt:302:            }
+  xb-link\src\jvmTest\kotlin\xb\link\LiveTuningSafetyTest.kt:303:            assertTrue(live.writable(1)) // 清除還沒鎖表：全寫照樣複製得到舊值
+  xb-link\src\jvmTest\kotlin\xb\link\LiveTuningSafetyTest.kt:304:            // 同樣不分派：回到這裡時全寫已複製舊值、排在清除後面
+  xb-link\src\jvmTest\kotlin\xb\link\LiveTuningSafetyTest.kt:305:            val write = async(start = kotlinx.coroutines.CoroutineStart.UNDISPATCHED) { 
+live.writeTable(1) }
+  xb-link\src\jvmTest\kotlin\xb\link\LiveTuningSafetyTest.kt:306:            gate.countDown()
+  xb-link\src\jvmTest\kotlin\xb\link\LiveTuningSafetyTest.kt:307:            assertTrue(withTimeout(5_000) { block.await() }.ok)
+  xb-link\src\jvmTest\kotlin\xb\link\LiveTuningSafetyTest.kt:308:            assertTrue(withTimeout(5_000) { clear.await() }.ok)
+  xb-link\src\jvmTest\kotlin\xb\link\LiveTuningSafetyTest.kt:309:            withTimeout(5_000) { write.await() }
+  xb-link\src\jvmTest\kotlin\xb\link\LiveTuningSafetyTest.kt:332:                        "checked" -> {
+  xb-link\src\jvmTest\kotlin\xb\link\LiveTuningSafetyTest.kt:333:                            clear = async(Dispatchers.IO) {
+> xb-link\src\jvmTest\kotlin\xb\link\LiveTuningSafetyTest.kt:334:                                live.commandThenRead(listOf(1), settleMs = 0, retryDelayMs = 1, 
+command = {
+  xb-link\src\jvmTest\kotlin\xb\link\LiveTuningSafetyTest.kt:335:                                    inCommand.countDown(); go.await(); ecu.value = 0x80; null
+  xb-link\src\jvmTest\kotlin\xb\link\LiveTuningSafetyTest.kt:336:                                }, apply = applyTo(t))
+  xb-link\src\jvmTest\kotlin\xb\link\LiveTuningSafetyTest.kt:337:                            }
+  xb-link\src\jvmTest\kotlin\xb\link\LiveTuningSafetyTest.kt:338:                            assertTrue(inCommand.await(5, java.util.concurrent.TimeUnit.SECONDS))
+  xb-link\src\jvmTest\kotlin\xb\link\LiveTuningSafetyTest.kt:339:                            assertFalse(live.writable(1))
+  xb-link\src\jvmTest\kotlin\xb\link\LiveTuningSafetyTest.kt:340:                        }
+  xb-link\src\jvmTest\kotlin\xb\link\LiveTuningSafetyTest.kt:341:                        // 複製完（舊值 10）：放清除做完，複本排在它後面
+  xb-link\src\jvmTest\kotlin\xb\link\LiveTuningSafetyTest.kt:342:                        "copied" -> { live.testSeam = null; go.countDown() }
+  xb-link\src\jvmTest\kotlin\xb\link\LiveTuningSafetyTest.kt:362:            t.setRaw(1, Cell(0, 0), 11); live.onEdited(1)
+  xb-link\src\jvmTest\kotlin\xb\link\LiveTuningSafetyTest.kt:363:            delay(20)
+> xb-link\src\jvmTest\kotlin\xb\link\LiveTuningSafetyTest.kt:364:            val clear = async { live.commandThenRead(listOf(1), settleMs = 1, retryDelayMs = 1, 
+command = clearCommand(ecu), apply = applyTo(t)) }
+  xb-link\src\jvmTest\kotlin\xb\link\LiveTuningSafetyTest.kt:365:            withTimeout(5_000) { ecu.readStarted.await() }
+  xb-link\src\jvmTest\kotlin\xb\link\LiveTuningSafetyTest.kt:366:            assertFalse(live.writable(1))
+  xb-link\src\jvmTest\kotlin\xb\link\LiveTuningSafetyTest.kt:367:            t.setRaw(1, Cell(0, 0), 12); live.onEdited(1)
+  xb-link\src\jvmTest\kotlin\xb\link\LiveTuningSafetyTest.kt:368:            delay(300)
+  xb-link\src\jvmTest\kotlin\xb\link\LiveTuningSafetyTest.kt:369:            ecu.holdRead!!.complete(Unit)
+  xb-link\src\jvmTest\kotlin\xb\link\LiveTuningSafetyTest.kt:370:            assertTrue(withTimeout(5_000) { clear.await() }.ok)
+  xb-link\src\jvmTest\kotlin\xb\link\LiveTuningSafetyTest.kt:371:            delay(300)
+  xb-link\src\jvmTest\kotlin\xb\link\LiveTuningSafetyTest.kt:372:            assertEquals(0, ecu.writes)
+  xb-link\src\jvmTest\kotlin\xb\link\LiveTuningSafetyTest.kt:382:        val live = LiveTuning(ecu, t, snap(def, 10), this, verifyMs = 10_000)
+  xb-link\src\jvmTest\kotlin\xb\link\LiveTuningSafetyTest.kt:383:        try {
+> xb-link\src\jvmTest\kotlin\xb\link\LiveTuningSafetyTest.kt:384:            val r = live.commandThenRead(listOf(1), settleMs = 1, retryDelayMs = 1, command = 
+clearCommand(ecu, reply = "no reply"), apply = applyTo(t))
+  xb-link\src\jvmTest\kotlin\xb\link\LiveTuningSafetyTest.kt:385:            assertTrue(r.sent); assertFalse(r.ok)
+  xb-link\src\jvmTest\kotlin\xb\link\LiveTuningSafetyTest.kt:386:            assertEquals("no reply", r.command)
+  xb-link\src\jvmTest\kotlin\xb\link\LiveTuningSafetyTest.kt:387:            assertEquals(listOf(1), r.read)
+  xb-link\src\jvmTest\kotlin\xb\link\LiveTuningSafetyTest.kt:388:            assertEquals(0x80L, t.rows(1)!![0][0])
+  xb-link\src\jvmTest\kotlin\xb\link\LiveTuningSafetyTest.kt:389:            assertTrue(live.writable(1))
+  xb-link\src\jvmTest\kotlin\xb\link\LiveTuningSafetyTest.kt:390:        } finally { live.close() }
+  xb-link\src\jvmTest\kotlin\xb\link\LiveTuningSafetyTest.kt:391:    }
+  xb-link\src\jvmTest\kotlin\xb\link\LiveTuningSafetyTest.kt:392:
+  xb-link\src\jvmTest\kotlin\xb\link\LiveTuningSafetyTest.kt:397:        val live = LiveTuning(ecu, t, snap(def, 10), this, debounceMs = 30, verifyMs = 10_000)
+  xb-link\src\jvmTest\kotlin\xb\link\LiveTuningSafetyTest.kt:398:        try {
+> xb-link\src\jvmTest\kotlin\xb\link\LiveTuningSafetyTest.kt:399:            val r = live.commandThenRead(listOf(1), settleMs = 1, retryDelayMs = 1, command = { 
+ecu.value = 0x80; ecu.readsFail = true; null }, apply = applyTo(t))
+  xb-link\src\jvmTest\kotlin\xb\link\LiveTuningSafetyTest.kt:400:            assertTrue(r.sent); assertFalse(r.ok)
+  xb-link\src\jvmTest\kotlin\xb\link\LiveTuningSafetyTest.kt:401:            assertTrue(1 in r.failed)
+  xb-link\src\jvmTest\kotlin\xb\link\LiveTuningSafetyTest.kt:402:            assertTrue(live.states.value[1] is LiveTuning.TableState.Failed)
+  xb-link\src\jvmTest\kotlin\xb\link\LiveTuningSafetyTest.kt:403:            assertFalse(live.writable(1))
+  xb-link\src\jvmTest\kotlin\xb\link\LiveTuningSafetyTest.kt:404:            assertTrue(1 in live.ecuOverrides())
+  xb-link\src\jvmTest\kotlin\xb\link\LiveTuningSafetyTest.kt:405:            assertEquals(10L, t.rows(1)!![0][0]) // 編輯器還是舊值，但不會送
+  xb-link\src\jvmTest\kotlin\xb\link\LiveTuningSafetyTest.kt:406:            t.setRaw(1, Cell(0, 0), 11); live.onEdited(1)
+  xb-link\src\jvmTest\kotlin\xb\link\LiveTuningSafetyTest.kt:407:            live.flushAll(); delay(100)
+  xb-link\src\jvmTest\kotlin\xb\link\LiveTuningSafetyTest.kt:423:        val live = LiveTuning(ecu, t, snap(def, 10), this, verifyMs = 10_000)
+  xb-link\src\jvmTest\kotlin\xb\link\LiveTuningSafetyTest.kt:424:        try {
+> xb-link\src\jvmTest\kotlin\xb\link\LiveTuningSafetyTest.kt:425:            val page = launch { live.commandThenRead(listOf(1), settleMs = 1, retryDelayMs = 1, 
+command = clearCommand(ecu), apply = applyTo(t)) }
+  xb-link\src\jvmTest\kotlin\xb\link\LiveTuningSafetyTest.kt:426:            withTimeout(5_000) { ecu.readStarted.await() }
+  xb-link\src\jvmTest\kotlin\xb\link\LiveTuningSafetyTest.kt:427:            page.cancel(); page.join()
+  xb-link\src\jvmTest\kotlin\xb\link\LiveTuningSafetyTest.kt:428:            ecu.holdRead!!.complete(Unit)
+  xb-link\src\jvmTest\kotlin\xb\link\LiveTuningSafetyTest.kt:429:            withTimeout(5_000) { while (!live.writable(1)) delay(20) }
+  xb-link\src\jvmTest\kotlin\xb\link\LiveTuningSafetyTest.kt:430:            assertEquals(0x80L, t.rows(1)!![0][0])
+  xb-link\src\jvmTest\kotlin\xb\link\LiveTuningSafetyTest.kt:431:            assertNull(live.states.value[1])
+  xb-link\src\jvmTest\kotlin\xb\link\LiveTuningSafetyTest.kt:432:        } finally { live.close() }
+  xb-link\src\jvmTest\kotlin\xb\link\LiveTuningSafetyTest.kt:433:    }
+  xb-link\src\jvmTest\kotlin\xb\link\LiveTuningSafetyTest.kt:438:        val ecu = OneCell(10).apply { holdRead = CompletableDeferred() }
+  xb-link\src\jvmTest\kotlin\xb\link\LiveTuningSafetyTest.kt:439:        val live = LiveTuning(ecu, t, snap(def, 10), this, verifyMs = 10_000)
+> xb-link\src\jvmTest\kotlin\xb\link\LiveTuningSafetyTest.kt:440:        val clear = async { live.commandThenRead(listOf(1), settleMs = 1, retryDelayMs = 1, 
+command = clearCommand(ecu), apply = applyTo(t)) }
+  xb-link\src\jvmTest\kotlin\xb\link\LiveTuningSafetyTest.kt:441:        withTimeout(5_000) { ecu.readStarted.await() }
+  xb-link\src\jvmTest\kotlin\xb\link\LiveTuningSafetyTest.kt:442:        live.close()
+  xb-link\src\jvmTest\kotlin\xb\link\LiveTuningSafetyTest.kt:443:        val r = withTimeout(5_000) { clear.await() }
+  xb-link\src\jvmTest\kotlin\xb\link\LiveTuningSafetyTest.kt:444:        assertTrue(r.sent); assertFalse(r.ok)
+  xb-link\src\jvmTest\kotlin\xb\link\LiveTuningSafetyTest.kt:445:        assertTrue(1 in r.failed)
+  xb-link\src\jvmTest\kotlin\xb\link\LiveTuningSafetyTest.kt:446:        assertTrue(live.states.value[1] is LiveTuning.TableState.Failed)
+  xb-link\src\jvmTest\kotlin\xb\link\LiveTuningSafetyTest.kt:447:        assertTrue(1 in live.ecuOverrides())
+  xb-link\src\jvmTest\kotlin\xb\link\LiveTuningSafetyTest.kt:448:        assertEquals(10L, t.rows(1)!![0][0])
+  xb-link\src\jvmTest\kotlin\xb\link\LiveTuningSafetyTest.kt:456:        try {
+  xb-link\src\jvmTest\kotlin\xb\link\LiveTuningSafetyTest.kt:457:            var sent = false
+> xb-link\src\jvmTest\kotlin\xb\link\LiveTuningSafetyTest.kt:458:            val r = live.commandThenRead(listOf(1, 2), settleMs = 1, command = { sent = true; 
+null }, apply = applyTo(t))
+  xb-link\src\jvmTest\kotlin\xb\link\LiveTuningSafetyTest.kt:459:            assertFalse(r.sent); assertFalse(sent)
+  xb-link\src\jvmTest\kotlin\xb\link\LiveTuningSafetyTest.kt:460:            assertTrue(live.writable(1))
+  xb-link\src\jvmTest\kotlin\xb\link\LiveTuningSafetyTest.kt:461:        } finally { live.close() }
+  xb-link\src\jvmTest\kotlin\xb\link\LiveTuningSafetyTest.kt:462:    }
+  xb-link\src\jvmTest\kotlin\xb\link\LiveTuningSafetyTest.kt:463:
+  xb-link\src\jvmTest\kotlin\xb\link\LiveTuningSafetyTest.kt:464:    /** readAll 跟 readTableRetrying 一樣：次數、延遲不合理就不讀。 */
+  xb-link\src\jvmTest\kotlin\xb\link\LiveTuningSafetyTest.kt:465:    @Test fun readAllRejectsNonsenseRetryArguments() = runBlocking {
+  xb-link\src\jvmTest\kotlin\xb\link\LiveTuningSafetyTest.kt:466:        val t = tune()
+  xb-link\src\jvmTest\kotlin\xb\link\LiveTuningSafetyTest.kt:475:        var refuseLearnWrite = false
+  xb-link\src\jvmTest\kotlin\xb\link\LiveTuningSafetyTest.kt:476:        private fun learning() { if (learn != 0L) fuel++ }
+> xb-link\src\jvmTest\kotlin\xb\link\LiveTuningSafetyTest.kt:477:        override suspend fun read(index: Int, sub: Int, block: Boolean): ByteArray = when (index 
+- EcuSync.TABLE_BASE) {
+  xb-link\src\jvmTest\kotlin\xb\link\LiveTuningSafetyTest.kt:478:            1 -> byteArrayOf(fuel.toByte()).also { learning() }
+  xb-link\src\jvmTest\kotlin\xb\link\LiveTuningSafetyTest.kt:479:            learnId -> byteArrayOf(learn.toByte())
+  xb-link\src\jvmTest\kotlin\xb\link\LiveTuningSafetyTest.kt:480:            else -> error("no table $index")
+  xb-link\src\jvmTest\kotlin\xb\link\LiveTuningSafetyTest.kt:481:        }
+  xb-link\src\jvmTest\kotlin\xb\link\LiveTuningSafetyTest.kt:482:        override suspend fun write(index: Int, sub: Int, data: ByteArray) {
+  xb-link\src\jvmTest\kotlin\xb\link\LiveTuningSafetyTest.kt:483:            val v = data[0].toLong() and 0xFF
+  xb-link\src\jvmTest\kotlin\xb\link\LiveTuningSafetyTest.kt:484:            when (index - EcuSync.TABLE_BASE) {
+  xb-link\src\jvmTest\kotlin\xb\link\LiveTuningSafetyTest.kt:485:                1 -> { fuel = v; log += "fuel=$v"; learning() }
+  xb-link\src\jvmTest\kotlin\xb\link\LiveTuningSafetyTest.kt:557:        val broken = object : SdoPort {
+  xb-link\src\jvmTest\kotlin\xb\link\LiveTuningSafetyTest.kt:558:            val inner = Learner(1580, fuel = 25, learn = 1)
+> xb-link\src\jvmTest\kotlin\xb\link\LiveTuningSafetyTest.kt:559:            override suspend fun read(index: Int, sub: Int, block: Boolean): ByteArray {
+  xb-link\src\jvmTest\kotlin\xb\link\LiveTuningSafetyTest.kt:560:                check(index - EcuSync.TABLE_BASE != 1580) { "synthetic read failure" }
+> xb-link\src\jvmTest\kotlin\xb\link\LiveTuningSafetyTest.kt:561:                return inner.read(index, sub, block)
+  xb-link\src\jvmTest\kotlin\xb\link\LiveTuningSafetyTest.kt:562:            }
+  xb-link\src\jvmTest\kotlin\xb\link\LiveTuningSafetyTest.kt:563:            override suspend fun write(index: Int, sub: Int, data: ByteArray) = 
+inner.write(index, sub, data)
+  xb-link\src\jvmTest\kotlin\xb\link\LiveTuningSafetyTest.kt:564:        }
+  xb-link\src\jvmTest\kotlin\xb\link\LiveTuningSafetyTest.kt:565:        val live2 = LiveTuning(broken, t, snapshot, this)
+  xb-link\src\jvmTest\kotlin\xb\link\LiveTuningSafetyTest.kt:566:        try {
+  xb-link\src\jvmTest\kotlin\xb\link\LiveTuningSafetyTest.kt:567:            val report = live2.restore(mapOf(1 to listOf(longArrayOf(10))), learning = 
+Learning.tables(EcuPlatform.SXS))
+  xb-link\src\jvmTest\kotlin\xb\link\LiveTuningSafetyTest.kt:568:            assertFalse(report.ok)
+  xb-link\src\jvmTest\kotlin\xb\link\LiveTuningSafetyTest.kt:569:            assertTrue(1 in report.failed, "${report.failed}")
+  xb-link\src\jvmTest\kotlin\xb\link\LiveTuningSafetyTest.kt:577:        val ecu = object : SdoPort {
+  xb-link\src\jvmTest\kotlin\xb\link\LiveTuningSafetyTest.kt:578:            var fuel = 25L; var learn = 0L; var readsAfterWrite = -1
+> xb-link\src\jvmTest\kotlin\xb\link\LiveTuningSafetyTest.kt:579:            override suspend fun read(index: Int, sub: Int, block: Boolean): ByteArray = when 
+(index - EcuSync.TABLE_BASE) {
+  xb-link\src\jvmTest\kotlin\xb\link\LiveTuningSafetyTest.kt:580:                // 寫完第一次讀回是 10，之後被別的表連動改成 11
+  xb-link\src\jvmTest\kotlin\xb\link\LiveTuningSafetyTest.kt:581:                1 -> { if (readsAfterWrite >= 0 && ++readsAfterWrite > 1) fuel = 11; 
+byteArrayOf(fuel.toByte()) }
+  xb-link\src\jvmTest\kotlin\xb\link\LiveTuningSafetyTest.kt:582:                14 -> byteArrayOf(learn.toByte())
+  xb-link\src\jvmTest\kotlin\xb\link\LiveTuningSafetyTest.kt:583:                else -> error("no table")
+  xb-link\src\jvmTest\kotlin\xb\link\LiveTuningSafetyTest.kt:584:            }
+  xb-link\src\jvmTest\kotlin\xb\link\LiveTuningSafetyTest.kt:585:            override suspend fun write(index: Int, sub: Int, data: ByteArray) {
+  xb-link\src\jvmTest\kotlin\xb\link\LiveTuningSafetyTest.kt:586:                val v = data[0].toLong() and 0xFF
+  xb-link\src\jvmTest\kotlin\xb\link\LiveTuningSafetyTest.kt:587:                when (index - EcuSync.TABLE_BASE) { 1 -> { fuel = v; readsAfterWrite = 0 }; 14 
+-> learn = v }
+
+

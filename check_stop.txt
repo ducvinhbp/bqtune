@@ -1,0 +1,163 @@
+﻿                  s.state.collectLatest {
+                      state.value = it
+                      // é€£ä¸Šè»Šï¼ˆä¸å«é«”é©—æ¨¡å¼ï¼‰å°±è‡ªå‹•é–‹å§‹éŒ„ï¼›é‡é€£æ™‚æ²¿ç”¨åŒä¸€ä»½éŒ„è£½
+>                     if (it == SessionState.Streaming && (autoRecord.value || resumeRecording) && t !is Target.Demo && recording.value == null) { resumeRecording = false; startRecording() }
+                  }
+              }
+              idleJob = scope.launch { autoStopWhenIdle(s) }
+              log("Connect ${if (t is Target.Ecu) t.host else "demo"}; group ${preset.title}: ${table.entries.size} ch")
+              s.start()
+              if (gpsEnabled.value) gps.start()
+              platform.onSessionActive(true)
+          } }
+      }
+  
+>     fun disconnect() = scope.launch { lifecycle.withLock { disconnectInternal(); platform.onSessionActive(false) } }
+  
+      /** é€£ç·šèˆ‡æ–·ç·šæ•´æ®µä¸€æ¬¡ä¸€å€‹ï¼šèˆŠçš„æ‹†å®Œï¼ˆå«ç­‰åŒæ­¥é—œæŽ‰ï¼‰æ‰è£æ–°çš„ï¼Œæ‹†åˆ°ä¸€åŠä¸æœƒåŽ»æ¸…åˆ°æ–°é€£ç·šçš„ç‹€æ…‹ã€‚ */
+      private val lifecycle = kotlinx.coroutines.sync.Mutex()
+  
+      /** æ”¶ä¸åˆ°è³‡æ–™ï¼ˆç†„ç«ã€é›¢è»Šï¼‰è¶…éŽ [idleStopMinutes] åˆ†é˜å°±è‡ªå·±æ–·ç·šï¼Œä¸åœ¨èƒŒæ™¯ä¸€ç›´é‡é€£ã€‚ */
+      private suspend fun autoStopWhenIdle(s: Session) {
+          var lastData = platform.elapsedNanos() / 1_000_000
+          while (true) {
+              kotlinx.coroutines.delay(5_000)
+              if (session !== s) return
+              val now = platform.elapsedNanos() / 1_000_000
+>             if (state.value == SessionState.Streaming) lastData = now
+              val limit = idleStopMinutes
+              if (limit > 0 && now - lastData > limit * 60_000L) {
+                  log("No data for $limit min, disconnecting")
+                  disconnect()
+                  return
+              }
+          }
+      }
+  
+>     private suspend fun disconnectInternal() {
+          idleJob?.cancel(); idleJob = null
+          resumeRecording = false
+          stopRecording()
+          platform.releaseEcuAp()
+          // å…ˆåœ¨éŽ–å…§æŠŠé€£ç·šå’ŒåŒæ­¥æ•´å€‹æ‹†ä¸‹ä¾†ï¼Œä¹‹å¾Œçš„é–‹é—œï¼æ›è¡¨å°±çœ‹ä¸åˆ°é€™å€‹é€£ç·šã€ä¸æœƒå†é–‹æ–°çš„åŒæ­¥
+          val (s, u) = synchronized(uplinkLock) {
+              val pair = session to uplink.value
+              pair.second?.let { pair.first?.removeListener(it) }
+              uplink.value = null
+              session = null
+              pair
+          }
+          stateJob?.cancel(); stateJob = null
+          loginJob?.cancel(); loginJob = null; ecuLoggedIn.value = false
+          switchJob?.cancel(); switchJob = null; dashSwitch.value = emptyMap()
+>         state.value = SessionState.Idle
+          target.value = null
+      }
+  
+      /** ç›®å‰ç”¨çš„è»Šä¸Šç†±é»žï¼ˆé¡¯ç¤ºç”¨ï¼‰ã€‚ */
+      val ecuAp get() = platform.ecuAp
+  
+      // ---------------- åˆ†èº«é¡å°„ ----------------
+      val uplink = MutableStateFlow<UplinkLink?>(null)
+  
+      /** é–‹é—œã€é€£ç·šã€æ–·ç·šã€æ›è¡¨éƒ½åœ¨é€™æŠŠéŽ–ä¸‹æ”¹ sessionï¼uplinkï¼Œé¿å…äº’ç›¸è“‹æŽ‰ï¼ˆä¾‹å¦‚é—œæŽ‰åŒæ­¥æ™‚å‰›å¥½é€£ä¸Šï¼Œåˆé–‹äº†æ–°çš„ï¼‰ã€‚ */
+      private val uplinkLock = SynchronizedObject()
+  
+          scope.launch {
+              val (host, port) = syncHostPort()
+              val busy = recording.value?.dir?.name
+>             val rides = SessionDir.list(sessionsRoot).map { it.dir.name }.filter { it != busy && !it.startsWith("DEMO") }
+              val work = Path(platform.cacheDir, "sync")
+              syncStatus.value = try {
+                  val out = platform.syncNow(host, port, syncMe, pc, rides, { name ->
+                      runCatching {
+                          val f = Path(work, "$name.xbl")
+                          rx.session.XblPack.pack(Path(sessionsRoot, name), f, Path(work, "stage_$name"), rx.session.ShareExport.Mode.DIAGNOSTIC, "ReX ${platform.appVersion}")
+                          f
+                      }.getOrNull()
+                  }, mapDefsRequest(), tunePackRequest()) { done, total -> syncStatus.value = SyncStatus.Running(done, total) }
+                  val saved = out.defs?.let { saveMapDefs(it.encodeToByteArray()) == null } == true
+                  val tpErr = out.tunePack?.let { tuning.savePack(it) }
+                  log("Synced with ${pc.name}: ${out.uploaded.size} uploaded, ${out.alreadyThere} already there, ${out.failed.size} failed" +
+      }
+  
+      /** é–‹å§‹éŒ„è£½ã€‚å¯¦è»Šå…ˆè®€åž‹è™Ÿï¼ˆç´„ä¸€ç§’å…§ï¼‰å†é–‹æª”ï¼›é«”é©—æ¨¡å¼ä¸è®€ã€‚ */
+>     fun startRecording() {
+          val s = session ?: return
+          if (recording.value != null || startingRecording) return
+          startingRecording = true
+          scope.launch {
+              try {
+                  val vehicle = if (target.value is Target.Demo) emptyMap() else readVehicle(s)
+                  if (session === s) startRecordingNow(s, vehicle)
+              } finally { startingRecording = false }
+          }
+      }
+  
+>     private fun startRecordingNow(s: Session, vehicle: Map<String, String>) {
+          val layout = currentLayout ?: return
+          if (recording.value != null) return
+          val label = if (target.value is Target.Demo) "DEMO" else "ECU"
+>         val dir = Recorder.newSessionDir(sessionsRoot, label)
+          val info = mapOf(
+              "ECU SN" to (if (label == "DEMO") "REPLAY" else ""),
+              "Table ID" to (vehicle["Table ID"] ?: ""), "Product ID" to "",
+          ) + vehicle.filterKeys { it != "Table ID" } + mapOf(
+              "rx.version" to platform.appVersion,
+              "rx.target" to (target.value?.toString() ?: ""),
+              "rx.preset" to presetId,
+              "rx.device" to platform.deviceName,
+              "rx.node" to s.node.toString(),
+          )
+          val rec = Recorder(dir, layout, info,
+              extras = (if (gpsEnabled.value) gps.logColumns() else emptyList()) + powerColumns(layout),
+          if (pair(1432, 1433)) add(Recorder.ExtraColumn(DerivedChannels.BMS_POWER, "ReX", "BMS_Power", 0) { w(it, 1432, 1433) })
+      }
+  
+>     fun stopRecording() {
+          val rec = recording.value ?: return
+          session?.removeListener(rec)
+          runCatching { rec.onEvent(platform.elapsedNanos(), "Recording stopped: ${rec.rounds} rounds") }
+          try {
+              rec.close()
+          } catch (e: Exception) {
+              // æ”¶ä¸å®Œï¼ˆä¾‹ï¼šå„²å­˜ç©ºé–“æ»¿äº†ï¼‰ï¼šé—œæª”æ”¾æ£„æ²’å¯«å‡ºåŽ»çš„éƒ¨åˆ†ï¼Œé€™ç­†éŒ„è£½çš„ meta çœ‹å¾—å‡ºæ²’æ”¶å®Œ
+              rec.abandon()
+              log("Recording did not finalize: ${e.message ?: e::class.simpleName}")
+          }
+          recording.value = null
+          liveMarks.value = emptyList()
+  }
+  
+  /** å·²éŒ„è£½çš„ session å¤¾ã€‚ */
+> data class SessionDir(val dir: Path, val sizeBytes: Long, val rounds: Long?, val frames: Long?, val marks: List<Recorder.Mark> = emptyList()) {
+      companion object {
+          private val ROUNDS = Regex("\"rounds\": (\\d+)")
+          private val FRAMES = Regex("\"frames\": (\\d+)")
+          private const val MAX_EVENTS_FOR_MARKS = 2L shl 20
+>         fun list(root: Path): List<SessionDir> = Fs.list(root).filter { Fs.isDir(it) }
+              .sortedByDescending { it.name.substringAfter('_') } // ä¾æ™‚é–“ï¼ˆECU_ï¼DEMO_ å‰ç¶´ä¸å½±éŸ¿ï¼‰ï¼Œæœ€æ–°åœ¨ä¸Š
+              .map { d ->
+                  val metaFile = Path(d, "meta.json")
+                  val meta = if (Fs.exists(metaFile)) Fs.readText(metaFile) else ""
+                  // äº‹ä»¶æª”é€šå¸¸åªæœ‰å¹¾å KBï¼›ç•°å¸¸å¤§çš„ä¸ç‚ºäº†åˆ—æ¨™è¨˜æ•´æª”è®€é€²ä¾†
+                  val events = Path(d, "events.jsonl")
+                  val marks = if (Fs.size(events) in 1..MAX_EVENTS_FOR_MARKS) runCatching { Recorder.parseMarks(Fs.readText(events)) }.getOrDefault(emptyList()) else emptyList()
+>                 SessionDir(d, Fs.walkFiles(d).sumOf { Fs.size(it) },
+                      ROUNDS.find(meta)?.groupValues?.get(1)?.toLong(), FRAMES.find(meta)?.groupValues?.get(1)?.toLong(), marks)
+              }
+      }
+  }
+  
+  
+  
+  
+  
+    <string name="rec_unfinished">%.1f MB · Not closed properly, data kept</string>
+    <string name="malf_now">Lỗi hiện tại</string>
+    <string name="malf_none">Không có lỗi ✓</string>
+    <string name="malf_seen">Lỗi ghi nhận trong phiên (%d)</string>
+    <string name="malf_first">%1$s · lần đầu %2$s</string>
+    <string name="malf_hint">Mã lỗi được báo từ ECU của xe.</string>
+    <string name="malf_flags">Cờ trạng thái (%d)</string>
+    <string name="malf_flags_hint">Các bit trạng thái nội bộ của ECU, không phải mã lỗi.</string>

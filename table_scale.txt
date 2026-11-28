@@ -1,0 +1,89 @@
+﻿package xb.tune
+
+class TableEntry(val def: TableDef, val title: String, val level: Int)
+class GroupEntry(val name: String, val title: String, val tables: List<TableEntry>)
+
+/** è¡¨æ¸…å–®ï¼šä¾ç¾¤çµ„æŽ’å¥½ã€ä¾ç­‰ç´šèˆ‡æœå°‹å­—éŽæ¿¾ã€‚XB æ¡Œé¢ç‰ˆå·¦é‚Šçš„æ¸…å–®èˆ‡ ReX èª¿æ ¡é å…±ç”¨ã€‚ */
+object TableList {
+    /**
+     * [showAll]ï¼ä¹Ÿåˆ—é€²éšŽè¡¨ï¼ˆç­‰ç´š > 1ï¼‰ï¼›[include] å†ç¯©ï¼ˆä¾‹å¦‚ XB çš„ã€Œåªçœ‹ä¸åŒã€ã€ReX çš„ã€ŒECU ä¸Šè®€å¾—åˆ°ã€ï¼‰ã€‚
+     * é™„æŽ›çš„ MGU è¡¨ï¼šæª”æ¡ˆè£¡çš„é¡¯ç¤ºæ——æ¨™é–‹è‘—æ‰ç®—ä¸€èˆ¬è¡¨ï¼Œå¦å‰‡æ­¸åœ¨é€²éšŽè¡¨ï¼ˆSTX æ˜¯æ——æ¨™é—œè‘—å°±ä¸é¡¯ç¤ºï¼‰ã€‚
+     */
+    fun groups(tune: Tune, labels: Labels, lang: String, showAll: Boolean, query: String, include: (TableDef) -> Boolean = { true }): List<GroupEntry> {
+        val q = query.trim().lowercase()
+        val defs = tune.definitions.tables.values + (tune.attachedDefinitions?.tables?.values?.filter { tune.file.tables[it.absId]?.attached == true } ?: emptyList())
+        val byGroup = LinkedHashMap<String, MutableList<TableEntry>>()
+        for (d in defs) {
+            if (d.isEeprom || tune.rows(d.absId) == null) continue
+            val attached = tune.file.tables[d.absId]?.attached == true
+            val lv = if (attached) (if (tune.file.symgu?.visible == "1") 1 else 4) else (tune.level(d) ?: continue)
+            if (!showAll && lv > 1) continue
+            if (!include(d)) continue
+            val title = labels.shortName(d.absId, lang) ?: d.name
+            if (q.isNotEmpty() && !title.lowercase().contains(q) && !d.name.lowercase().contains(q) && d.absId.toString() != q) continue
+            byGroup.getOrPut(d.group) { ArrayList() }.add(TableEntry(d, title, lv))
+        }
+        val order = Platform.GROUP_ORDER
+        return byGroup.entries
+            .sortedBy { e -> order.indexOf(e.key).let { if (it < 0) order.size else it } }
+            .map { GroupEntry(it.key, labels.group(it.key, lang), it.value) }
+    }
+}
+package xb.tune
+
+/**
+ * å›ºå®šè»¸çš„åˆ»åº¦è¡¨ï¼ˆSTX èˆ‡ XTune å…§å»ºï¼Œå…§å®¹ç›¸åŒï¼‰ã€‚
+ * ä¾æ—åˆ†çµ„ï¼›æŸ¥è©¢æ™‚æ—åå–åˆ»åº¦ä»£è™Ÿç¬¬ä¸€å€‹ `-` ä¹‹å‰çš„å­—ï¼Œå’Œ STX çš„æ‰¾æ³•ä¸€è‡´ã€‚
+ */
+class ScaleData(val version: String, private val families: Map<String, Map<String, FloatArray>>) {
+    val count: Int get() = families.values.sumOf { it.size }
+
+    /** ä¾‹å¦‚ `RPM-11`ã€‚æ‰¾ä¸åˆ°å›ž nullã€‚ */
+    fun find(key: String): FloatArray? {
+        val dash = key.indexOf('-')
+        if (dash <= 0) return null
+        return families[key.substring(0, dash)]?.get(key)
+    }
+
+    companion object {
+        /** åˆ»åº¦æª”æ‰€æœ‰åˆ»åº¦åŠ èµ·ä¾†æœ€å¤šå¹¾å€‹å€¼ï¼ˆå¯¦éš›æª”æ¡ˆé å°æ–¼é€™å€‹æ•¸ï¼‰ã€‚ */
+        const val MAX_VALUES = 2_000_000
+
+        /** é€—è™Ÿåˆ†éš”çš„æµ®é»žæ•¸ï¼›é‚Šè®€é‚Šç®—å€‹æ•¸ï¼ˆ[count] è¶…éŽä¸Šé™æ™‚ä¸Ÿä¾‹å¤–ï¼‰ï¼Œä¸å…ˆåˆ‡æˆå­—ä¸²æ¸…å–®ã€‚ */
+        private fun values(text: String, count: () -> Unit): FloatArray {
+            var out = FloatArray(16); var n = 0
+            var i = 0
+            while (i < text.length) {
+                if (text[i] == ',') { i++; continue }
+                val start = i
+                while (i < text.length && text[i] != ',') i++
+                val s = text.substring(start, i).trim()
+                if (s.isEmpty()) continue
+                count()
+                if (n == out.size) out = out.copyOf(n * 2)
+                out[n++] = s.toFloat()
+            }
+            return out.copyOf(n)
+        }
+
+        fun parse(xml: String): ScaleData {
+            val root = Xml.parse(xml)
+            val families = LinkedHashMap<String, Map<String, FloatArray>>()
+            var version = ""
+            var cells = 0
+            for (fam in root.children) {
+                if (fam.name == "Version") { version = fam.innerText.trim(); continue }
+                val scales = LinkedHashMap<String, FloatArray>()
+                for (sc in fam.children) {
+                    if (sc.name != "scale") continue
+                    val key = sc.innerText
+                    // STX å–åŒåçš„ç¬¬ä¸€ç­†
+                    if (key in scales) continue
+                    scales[key] = values(sc.attr("value") ?: "") { if (++cells > MAX_VALUES) throw IllegalArgumentException("Scale data has more than $MAX_VALUES values") }
+                }
+                families[fam.name] = scales
+            }
+            return ScaleData(version, families)
+        }
+    }
+}

@@ -1,0 +1,285 @@
+﻿package xb.link
+
+import kotlinx.coroutines.delay
+import rx.protocol.EcuPlatform
+import rx.protocol.IOException
+import rx.protocol.SdoPort
+
+import xb.tune.TableDef
+import xb.tune.Tune
+
+/**
+ * ECU ä¸Šçš„ç‰ˆæœ¬ï¼ˆç‰©ä»¶ 0x1018 çš„ sub 6â€“9ã€0x1008 è£ç½®åç¨±ï¼‰èˆ‡è»Šç¨®ä»£è™Ÿï¼ˆè¡¨ 1001ï¼Œå¯«æˆèª¿æ ¡æª”çš„ Table_IDï¼‰ã€‚
+ */
+data class EcuIdentity(val v: Int?, val s: Int?, val c: Int?, val a: Int?, val name: String?, val tableId: String? = null) {
+    fun label() = "V${v ?: "?"} S${s ?: "?"} C${c ?: "?"} A${a ?: "?"}" + (tableId?.let { " $it" } ?: "")
+    /** è·Ÿèª¿æ ¡æª”çš„ç‰ˆæœ¬å°å¾—ä¸Šï¼ˆVã€C ç›¸åŒï¼‰ã€‚è®€ä¸åˆ°ç‰ˆæœ¬å°±æ˜¯ falseã€‚åªçœ‹ç‰ˆæœ¬ï¼›å¯«å…¥å‰è¦ç”¨ [EcuSync.compatibility]ã€‚ */
+    fun matches(tune: Tune) = v != null && c != null && v == tune.file.vCode && c == tune.file.cCode
+}
+
+/** ä¸€å¼µè¡¨åœ¨ ECU ä¸Šè®€åˆ°çš„å…§å®¹ï¼Œæˆ–è®€ä¸åˆ°çš„åŽŸå› ã€‚ */
+sealed interface TableRead {
+    val def: TableDef
+    class Ok(override val def: TableDef, val rows: List<LongArray>) : TableRead
+    class Failed(override val def: TableDef, val reason: String, val abortCode: Long? = null) : TableRead
+}
+
+/** ä¸€æ¬¡æ•´ä»½è®€å›žã€‚[reads] ä¾è¡¨è™ŸæŽ’åºã€‚ */
+class Snapshot(val identity: EcuIdentity, val reads: List<TableRead>) {
+    /** æ¯ä¸€å¼µè¡¨éƒ½è®€åˆ°äº†ï¼šåªæœ‰å®Œæ•´çš„è®€å›žèƒ½æ‹¿ä¾†æ•´åŒ…å¯«å…¥æˆ–ç•¶é‚„åŽŸçš„ä¾æ“šã€‚ */
+    val complete: Boolean get() = reads.isNotEmpty() && reads.all { it is TableRead.Ok }
+    val ok: List<TableRead.Ok> get() = reads.filterIsInstance<TableRead.Ok>()
+    val failed: List<TableRead.Failed> get() = reads.filterIsInstance<TableRead.Failed>()
+    fun rows(absId: Int): List<LongArray>? = (reads.firstOrNull { it.def.absId == absId } as? TableRead.Ok)?.rows
+}
+
+/** è·Ÿèª¿æ ¡æª”ä¸åŒçš„ä¸€å¼µè¡¨ï¼š[cells]ï¼ä¸åŒçš„æ ¼æ•¸ã€‚ */
+class TableDelta(val def: TableDef, val cells: Int)
+
+/**
+ * èª¿æ ¡æª”çš„è¡¨è·Ÿ ECU ç‰©ä»¶å­—å…¸çš„å°æ‡‰ï¼Œä»¥åŠæ•´ä»½è®€å›žã€æ¯”å°ã€å‚™ä»½ã€‚
+ * - ç‰©ä»¶ï¼šè¡¨è™Ÿï¼‹0x3000ï¼›ä¸€åˆ—ä¸€å€‹ subï¼Œå¾ž 0 èµ·ã€‚
+ * - ä¸€åˆ—ï¼å„²å­˜æ¬„æ•¸ Ã— æ ¼å¯¬ bytesï¼Œlittle-endianã€ç„¡è™Ÿã€‚4 bytes ä»¥å…§ç”¨ä¸€èˆ¬è®€å¯«ï¼Œå…¶é¤˜å€å¡Šè®€å¯«ï¼ˆåŒ XTuneï¼‰ã€‚
+ * - åªå° ECU æœ¬é«”çš„è¡¨ï¼šEEPROM ç¾¤çµ„ä¸åœ¨èª¿æ ¡å…§å®¹è£¡ã€MGU é™„æŽ›è¡¨åœ¨ MGU ä¸Šï¼Œéƒ½ä¸ç¢°ã€‚
+ */
+object EcuSync {
+    const val TABLE_BASE = 0x3000
+
+    fun index(def: TableDef) = TABLE_BASE + def.absId
+    fun rowBytes(def: TableDef) = def.storedColumns * def.cellBytes
+
+    /** é€™ä»½èª¿æ ¡æª”è£¡ï¼ŒECU æœ¬é«”ä¸Šæœ‰å°æ‡‰ç‰©ä»¶çš„è¡¨ï¼ˆä¾è¡¨è™ŸæŽ’åºï¼‰ã€‚ */
+    fun tables(tune: Tune): List<TableDef> = tune.definitions.tables.values
+        .filter { def ->
+            !def.isEeprom && def.absId in 0 until 0x1000 && def.cellBytes in 1..4 &&
+                tune.file.tables[def.absId]?.let { t ->
+                    !t.attached && t.rows.size == def.storedRows && t.rows.all { it.size == def.storedColumns }
+                } == true
+        }
+        .sortedBy { it.absId }
+
+    fun encodeRow(def: TableDef, row: LongArray): ByteArray {
+        require(row.size == def.storedColumns) { "${def.name}: row has ${row.size} cells, expected ${def.storedColumns}" }
+        val w = def.cellBytes
+        val out = ByteArray(row.size * w)
+        for (i in row.indices) {
+            val v = row[i]
+            require(v in 0..def.rawMax) { "${def.name}: raw $v exceeds ${def.rawMax}" }
+            for (k in 0 until w) out[i * w + k] = (v ushr (8 * k)).toByte()
+        }
+        return out
+    }
+
+    fun decodeRow(def: TableDef, bytes: ByteArray): LongArray {
+        val w = def.cellBytes
+        require(bytes.size == rowBytes(def)) { "${def.name}: ECU row is ${bytes.size} bytes, expected ${rowBytes(def)}" }
+        return LongArray(def.storedColumns) { i ->
+            var v = 0L
+            for (k in 0 until w) v = v or ((bytes[i * w + k].toLong() and 0xFF) shl (8 * k))
+            v
+        }
+    }
+
+    suspend fun identity(link: SdoPort): EcuIdentity {
+        suspend fun u16(sub: Int): Int? = runCatching {
+            val d = link.read(0x1018, sub, block = false)
+            if (d.isEmpty()) null else (d[0].toInt() and 0xFF) or (if (d.size > 1) (d[1].toInt() and 0xFF) shl 8 else 0)
+        }.getOrNull()
+        val name = runCatching { link.read(0x1008, 0, block = false).decodeToString().trimEnd('\u0000') }.getOrNull()
+        val tableId = runCatching { link.read(TABLE_BASE + TABLE_ID, 0, block = false) }.getOrNull()?.takeIf { it.size == 4 }?.let { d ->
+            tableIdText((0 until 4).fold(0L) { a, i -> a or ((d[i].toLong() and 0xFF) shl (8 * i)) })
+        }
+        return EcuIdentity(u16(6), u16(7), u16(8), u16(9), name, tableId)
+    }
+
+    /** è»Šç¨®ä»£è™Ÿåœ¨ ECU ä¸Šçš„è¡¨è™Ÿã€‚ */
+    const val TABLE_ID = 1001
+
+    /***/
+    fun tableIdText(v: Long): String = listOf(24, 16, 8, 0).joinToString("_") { ((v ushr it) and 0xFF).toString().padStart(2, '0') }
+
+    private fun tableIdParts(t: String): List<Int>? = t.trim().split('_').map { it.trim().toIntOrNull() ?: return null }.takeIf { it.size == 4 }
+
+    /** èª¿æ ¡æª”é¡žåž‹ï¼ˆMAP_Typeï¼‰å°æ‡‰çš„ ECU å¹³å°ï¼ˆå¿ƒè·³ nodeï¼‰ã€‚ */
+    fun platformOf(mapType: String): EcuPlatform? = when (mapType.trim().uppercase()) {
+        "AMX" -> EcuPlatform.MINI_X; "ASX" -> EcuPlatform.SUPER_X; "AMX2" -> EcuPlatform.MINI_XX; "ASX2" -> EcuPlatform.SUPER_XX
+        "A4X" -> EcuPlatform.SUPER_X_PRO_CYL4; "AZR" -> EcuPlatform.SUPER_X_PRO_RZR; "SXS" -> EcuPlatform.SXS
+        else -> null
+    }
+
+    /**
+     * èƒ½ä¸èƒ½æŠŠ [tune] å¯«é€²é€™å° ECUï¼šå¹³å°ï¼ˆå¿ƒè·³ node å° MAP_Typeï¼‰ã€Vã€Cã€è»Šç¨®ä»£è™Ÿï¼ˆTable_IDï¼‰å…¨éƒ¨è¦å°ã€‚
+     * ä»»ä½•ä¸€é …è®€ä¸åˆ°å°±ä¸è¡Œã€‚å›ž nullï¼å¯ä»¥ï¼Œå¦å‰‡æ˜¯åŽŸå› ï¼ˆè‹±æ–‡ï¼Œç•«é¢è‡ªå·±ç¿»ï¼‰ã€‚
+     */
+    fun compatibility(id: EcuIdentity, platform: EcuPlatform?, tune: Tune): String? {
+        val f = tune.file
+        val want = platformOf(f.mapType) ?: return "Unknown tune type ${f.mapType}"
+        if (platform == null) return "The ECU platform is unknown (no heartbeat)"
+        if (platform != want) return "The ECU is ${platform.label}, the tune is for ${want.label} (${f.mapType})"
+        if (id.v == null || id.c == null) return "The ECU version could not be read"
+        if (id.v != f.vCode || id.c != f.cCode) return "The ECU is V${id.v} C${id.c}, the tune is V${f.vCode} C${f.cCode}"
+        val ecuModel = id.tableId?.let(::tableIdParts) ?: return "The ECU vehicle code (Table ID) could not be read"
+        val tuneModel = tableIdParts(f.tableId) ?: return "The tune has no valid Table ID"
+        if (ecuModel != tuneModel) return "The ECU vehicle code is ${id.tableId}, the tune is ${f.tableId}"
+        // æª”é ­è·Ÿæª”æ¡ˆè£¡çš„è¡¨è¦ä¸€è‡´ï¼šè¡¨ 1016ï¼ˆC ç¢¼ï¼‰èˆ‡è¡¨ 1001ï¼ˆTable IDï¼‰
+        val c1016 = tune.rows(1016)?.firstOrNull()?.firstOrNull()
+        if (c1016 != null && c1016.toInt() != f.cCode) return "The tune header says C${f.cCode} but table 1016 says C$c1016"
+        val t1001 = tune.rows(TABLE_ID)?.firstOrNull()?.firstOrNull()
+        if (t1001 != null && tableIdParts(tableIdText(t1001)) != tuneModel) return "The tune header Table ID ${f.tableId} differs from table 1001 (${tableIdText(t1001)})"
+        return null
+    }
+
+    /** è®€ä¸€å¼µè¡¨çš„æ¯ä¸€åˆ—ã€‚è¢«æ‹’æˆ–é•·åº¦ä¸å°å°±å›ž [TableRead.Failed]ï¼Œä¸ä¸Ÿä¾‹å¤–ï¼ˆé€£ç·šæ–·äº†æ‰ä¸Ÿï¼‰ã€‚ */
+    suspend fun readTable(link: SdoPort, def: TableDef): TableRead {
+        val small = rowBytes(def) <= 4
+        val rows = ArrayList<LongArray>(def.storedRows)
+        for (r in 0 until def.storedRows) {
+            val bytes = try {
+                link.read(index(def), r, block = !small)
+            } catch (e: SdoAbortException) {
+                return TableRead.Failed(def, e.abort.toString(), e.abort.code)
+            }
+            if (bytes.size != rowBytes(def)) return TableRead.Failed(def, "row $r: ECU returned ${bytes.size} bytes, expected ${rowBytes(def)}")
+            rows += decodeRow(def, bytes)
+        }
+        return TableRead.Ok(def, rows)
+    }
+
+    /**
+     * è®€ä¸€å¼µè¡¨ï¼Œé€¾æ™‚æˆ–è®€ä¸åˆ°å°±ç­‰ [retryDelayMs] å†æ•´å¼µé‡è®€ï¼Œæœ€å¤š [attempts] æ¬¡ã€‚
+     * æœ€å¾Œä¸€æ¬¡é‚„é€¾æ™‚å°±ä¸Ÿ [IOException]ï¼ˆè¨Šæ¯å¸¶è¡¨åï¼‰ï¼›æœ€å¾Œä¸€æ¬¡è¢«æ‹’æˆ–é•·åº¦ä¸å°å›ž [TableRead.Failed]ã€‚
+     */
+    suspend fun readTableRetrying(link: SdoPort, def: TableDef, attempts: Int, retryDelayMs: Long, log: (String) -> Unit = {}): TableRead {
+        require(attempts >= 1 && retryDelayMs >= 0)
+        for (a in 1..attempts) {
+            val r = try {
+                readTable(link, def)
+            } catch (e: IOException) {
+                if (a == attempts) throw IOException("${def.name} (table ${def.absId}): ${e.message}")
+                log("Read ${def.name} (table ${def.absId}): ${e.message}; retry $a/${attempts - 1}")
+                delay(retryDelayMs)
+                continue
+            }
+            if (r is TableRead.Ok || a == attempts) return r
+            log("Read ${def.name} (table ${def.absId}): ${(r as TableRead.Failed).reason}; retry $a/${attempts - 1}")
+            delay(retryDelayMs)
+        }
+        error("unreachable")
+    }
+
+    /** æ•´ä»½è®€å›žã€‚[onProgress]ï¼ˆå·²è®€è¡¨æ•¸ã€ç¸½è¡¨æ•¸ï¼‰ã€‚[attempts]ï¼ž1 æ™‚æ¯å¼µè¡¨ç…§ [readTableRetrying] é‡è©¦ã€‚ */
+    suspend fun readAll(link: SdoPort, tune: Tune, attempts: Int = 1, retryDelayMs: Long = 0, log: (String) -> Unit = {},
+                        onProgress: (Int, Int) -> Unit = { _, _ -> }): Snapshot {
+        require(attempts >= 1 && retryDelayMs >= 0)
+        val id = identity(link)
+        val defs = tables(tune)
+        val reads = ArrayList<TableRead>(defs.size)
+        defs.forEachIndexed { i, def ->
+            reads += if (attempts > 1) readTableRetrying(link, def, attempts, retryDelayMs, log) else readTable(link, def)
+            onProgress(i + 1, defs.size)
+        }
+        return Snapshot(id, reads)
+    }
+
+    /** ECU ä¸Šè·Ÿ [tune] ç›®å‰å…§å®¹ï¼ˆå«é‚„æ²’å­˜æª”çš„ä¿®æ”¹ï¼‰ä¸åŒçš„è¡¨ã€‚è®€ä¸åˆ°çš„è¡¨ä¸åˆ—ã€‚ */
+    fun differences(snapshot: Snapshot, tune: Tune): List<TableDelta> = snapshot.ok.mapNotNull { r ->
+        val mine = tune.rows(r.def.absId) ?: return@mapNotNull null
+        var n = 0
+        for (row in r.rows.indices) for (c in r.rows[row].indices) if (mine.getOrNull(row)?.getOrNull(c) != r.rows[row][c]) n++
+        if (n == 0) null else TableDelta(r.def, n)
+    }
+
+    /**
+     * ECU ç¾å€¼åšæˆä¸€ä»½èª¿æ ¡æª”ï¼šä»¥ [tune] é–‹çš„é‚£ä»½æª”æ¡ˆç‚ºåº•ï¼Œè®€åˆ°çš„è¡¨æ›æˆ ECU çš„å€¼ã€‚
+     * è®€ä¸åˆ°çš„è¡¨ç•™æª”æ¡ˆè£¡çš„å€¼ï¼Œæ‰€ä»¥ [Snapshot.complete] æ˜¯ false çš„å‚™ä»½ä¸èƒ½æ‹¿ä¾†æ•´åŒ…å¯«å›žï¼ˆå‘¼å«çš„äººè¦è¨˜ä¸‹ä¾†ï¼‰ã€‚
+     * å›žå‚³æœªåŠ å¯†çš„èª¿æ ¡æª”æ–‡å­—ã€‚
+     */
+    fun backup(snapshot: Snapshot, tune: Tune, lastSaveTime: String? = null): String {
+        val copy = Tune(tune.definitions, tune.scales, tune.file, tune.attachedDefinitions)
+        for (r in snapshot.ok) check(copy.loadRows(r.def.absId, r.rows)) { "${r.def.name}: ECU rows do not fit the tune file" }
+        return copy.toXml(lastSaveTime)
+    }
+}
+package xb.tune
+
+/**
+ * èª¿æ ¡åŒ…ï¼ˆçµ¦ ReX å³æ™‚èª¿æ ¡ï¼‰ï¼šXB ç”¨ä½¿ç”¨è€…è‡ªå·±çš„é‡‘é‘°æŠŠå®šç¾©æª”è§£é–‹ï¼Œé€£åŒåˆ»åº¦ã€åç¨±èªªæ˜Žã€å®˜æ–¹åŽŸå» æª”ä¸€èµ·äº¤çµ¦æ‰‹æ©Ÿã€‚
+ * æ‰‹æ©Ÿä¸ç”¨é‡‘é‘°ã€ä¸ç”¨è§£å®šç¾©æª”ï¼Œç”¨é€™ä»½åŒ…å»ºå‡ºè·Ÿ XB ä¸€æ¨¡ä¸€æ¨£çš„ [Tune]ï¼ˆåŒä¸€ä»½ xb-tune ç¨‹å¼ç¢¼ï¼‰ï¼Œè¡¨çš„å€¼å†å¾ž ECU è®€ã€‚
+ * å…§å®¹æ˜¯ä¸€çµ„æ–‡å­—æª”ï¼ˆå­˜æˆ ZIPï¼Œè¦‹ XB çš„ xb-sync TunePackZipï¼‰ï¼š
+ * ```
+ * manifest key=valueï¼šformatã€platformã€map_typeã€cã€table_idã€vehicleã€serialï¼ˆcontrol.xml çš„åºè™Ÿï¼‰ã€attached_serialï¼ˆæœ‰é™„æŽ›æ‰æœ‰ï¼‰ã€app
+ * control.xml ControlFile_<platform>ï¼ˆå·²è§£é–‹ï¼‰
+ * scales.xml ScaleData
+ * group.xml short.xml desc.xml åç¨±èªªæ˜Žï¼ˆGroupDesï¼TabShortNameï¼ParaAndVarDesï¼Œå¯çœç•¥ï¼‰
+ * attached/control.xml attached/group.xml â€¦ é™„æŽ› MGU è¡¨ï¼ˆX2 çš„ SYMGUï¼Œæœ‰æ‰æœ‰ï¼‰
+ * template.xml å®˜æ–¹åŽŸå» èª¿æ ¡æª”ï¼ˆå·²è§£é–‹ï¼‰ï¼šåªæ‹¿å®ƒçš„çµæ§‹ï¼ˆç‰ˆæœ¬ã€è¡¨çš„å°ºå¯¸ã€é™„æŽ›å€æ®µï¼‰ï¼Œå€¼ä»¥ ECU è®€å›žç‚ºæº–
+ * ```
+ */
+class TunePack(val manifest: Map<String, String>, private val files: Map<String, String>) {
+    class Invalid(message: String) : Exception(message)
+
+    val platform: Platform = manifest["platform"]?.let { p -> Platform.entries.firstOrNull { it.definition == p } }
+        ?: throw Invalid("Unknown platform ${manifest["platform"]}")
+    val mapType: String get() = manifest["map_type"] ?: ""
+    val cCode: Int? get() = manifest["c"]?.toIntOrNull()
+    val tableId: String get() = manifest["table_id"] ?: ""
+    /** å®˜æ–¹æ¸…å–®ä¸Šçš„è»Šæ¬¾åç¨±ï¼ˆçµ¦äººçœ‹ï¼‰ã€‚ */
+    val vehicle: String? get() = manifest["vehicle"]?.takeIf { it.isNotBlank() }
+
+    init {
+        if (manifest["format"] != FORMAT) throw Invalid("Not a tune pack (format ${manifest["format"]})")
+        for (n in listOf(CONTROL, SCALES, TEMPLATE)) if (files[n] == null) throw Invalid("Tune pack is missing $n")
+    }
+
+    fun file(name: String): String? = files[name]
+    val names: Set<String> get() = files.keys
+
+    class Opened(val tune: Tune, val labels: Labels, val pack: TunePack)
+
+    /** å»ºå‡º [Tune]ï¼šè¡¨çš„å€¼æ˜¯åŽŸå» æª”çš„ï¼Œé€£ä¸Š ECU å¾Œç”¨ `EcuSync.readAll` è®€å›žã€`Tune.loadRows` æ›æˆ ECU çš„å€¼ã€‚ */
+    fun open(): Opened {
+        val tf = try { TuneFile.parse(files.getValue(TEMPLATE)) } catch (e: Exception) { throw Invalid("Template is not a tune file: ${e.message}") }
+        // æ¸…å–®è·Ÿç¯„æœ¬è¦ä¸€è‡´ï¼šå¹³å°ã€èª¿æ ¡æª”é¡žåž‹ã€Cã€è»Šç¨®ä»£è™Ÿï¼ˆæª”ååªæ˜¯å¾žæ¸…å–®ç®—å‡ºä¾†çš„ï¼Œä¸èƒ½ç•¶è­‰æ“šï¼‰
+        val mt = tf.mapType.trim().uppercase()
+        if (mt !in platform.mapTypes) throw Invalid("Template type $mt does not belong to ${platform.definition}")
+        if (!mapType.trim().equals(mt, ignoreCase = true)) throw Invalid("Manifest type $mapType differs from the template ($mt)")
+        if (manifest["c"] != null && cCode != tf.cCode) throw Invalid("Manifest C${manifest["c"]} differs from the template C${tf.cCode}")
+        if (tableId.trim() != tf.tableId.trim()) throw Invalid("Manifest Table ID $tableId differs from the template ${tf.tableId}")
+        val defs = Definitions.parse(files.getValue(CONTROL))
+        // æ¸…å–®è¨˜çš„å®šç¾©æª”åºè™Ÿè¦è·ŸåŒ…è£¡çš„æŽ§åˆ¶æª”ä¸€è‡´ï¼ˆæ›äº†æª”ã€æ‹¼éŒ¯åŒ…å°±ä¸ç”¨ï¼‰
+        val sn = manifest["serial"] ?: throw Invalid("Manifest has no definitions serial")
+        if (sn != defs.serial) throw Invalid("Manifest serial $sn differs from the definitions (${defs.serial})")
+        val scales = ScaleData.parse(files.getValue(SCALES))
+        val attached = if (tf.symgu != null) files[ATTACHED + CONTROL]?.let { Definitions.parse(it, TuneFile.SYMGU_ID_OFFSET) } else null
+        if (attached != null && manifest["attached_serial"] != attached.serial) {
+            throw Invalid("Manifest attached serial ${manifest["attached_serial"]} differs from the attached definitions (${attached.serial})")
+        }
+        val labels = Labels.parse(files[GROUP], files[SHORT], files[DESC]) +
+            (if (attached != null) Labels.parse(files[ATTACHED + GROUP], files[ATTACHED + SHORT], files[ATTACHED + DESC], TuneFile.SYMGU_ID_OFFSET) else Labels.EMPTY)
+        return Opened(Tune(defs, scales, tf, attached), labels, this)
+    }
+
+    companion object {
+        const val FORMAT = "rx-tunepack-1"
+        const val MANIFEST = "manifest"
+        const val CONTROL = "control.xml"
+        const val SCALES = "scales.xml"
+        const val GROUP = "group.xml"
+        const val SHORT = "short.xml"
+        const val DESC = "desc.xml"
+        const val ATTACHED = "attached/"
+        const val TEMPLATE = "template.xml"
+
+        fun parseManifest(text: String): Map<String, String> = text.lines().mapNotNull { l ->
+            val i = l.indexOf('='); if (i <= 0) null else l.substring(0, i).trim() to l.substring(i + 1).trim()
+        }.toMap()
+
+        fun writeManifest(m: Map<String, String>): String = m.entries.joinToString("") { (k, v) -> "$k=${v.replace('\n', ' ')}\n" }
+
+        /** å¾žä¸€çµ„æª”æ¡ˆï¼ˆZIP è§£é–‹å¾Œï¼‰å»ºåŒ…ã€‚ */
+        fun of(files: Map<String, String>): TunePack {
+            val m = parseManifest(files[MANIFEST] ?: throw Invalid("Tune pack has no manifest"))
+            return TunePack(m, files - MANIFEST)
+        }
+    }
+}

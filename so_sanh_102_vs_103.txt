@@ -1,0 +1,134 @@
+﻿=== FILE MOI CO TRONG 1.0.3 ===
++ \app\src\main\res\drawable\ic_stat_rex.xml
++ \app\src\main\res\mipmap-anydpi-v26\ic_launcher.xml
++ \skills\rex-debug\SKILL.md
++ \xb-crypto\build.gradle.kts
++ \xb-crypto\src\commonMain\kotlin\xb\crypto\XbCrypto.kt
++ \xb-crypto\src\commonTest\kotlin\xb\crypto\VectorsTest.kt
++ \xb-crypto\src\iosMain\kotlin\xb\crypto\Provider.ios.kt
++ \xb-crypto\src\jvmMain\kotlin\xb\crypto\Provider.jvm.kt
++ \xb-crypto\src\jvmTest\kotlin\xb\crypto\JdkParityTest.kt
+
+=== FILE BI XOA O 1.0.3 ===
+- \app\src\main\kotlin\io\github\xeno_hf\rex\AcrPackageBridge.kt
+- \app\src\main\kotlin\xb\container\ArchiveSafety.kt
+- \app\src\main\kotlin\xb\container\ConvertFlow.kt
+- \app\src\main\kotlin\xb\container\DefinitionPack.kt
+- \app\src\main\kotlin\xb\container\Json.kt
+- \app\src\main\kotlin\xb\container\KeyStore.kt
+- \app\src\main\kotlin\xb\container\OfficialStock.kt
+- \app\src\main\kotlin\xb\container\SafeFiles.kt
+- \app\src\main\kotlin\xb\container\TuneContainer.kt
+- \app\src\main\kotlin\xb\container\TuneIo.kt
+- \app\src\main\kotlin\xb\container\TunePackZip.kt
+- \app\src\main\kotlin\xb\container\XblRide.kt
+- \app\src\main\kotlin\xb\container\XbPaths.kt
+- \app\src\main\kotlin\xb\container\XbxProject.kt
+- \app\src\main\kotlin\xb\container\XTunePackage.kt
+- \app\src\main\res\drawable\ic_launcher_background.xml
+- \app\src\main\res\drawable\ic_launcher_foreground.xml
+- \app\src\main\res\values-vi\strings.xml
+- \builtin_check.txt
+- \cal_strings_list.txt
+- \cau_truc_du_an.txt
+- \found_repo.txt
+- \found_tune.txt
+- \kiem_tra.txt
+- \lang_check.txt
+- \login_flow.txt
+- \map_check.txt
+- \pack_def.txt
+- \part_ecusync2.txt
+- \part_tablelist.txt
+- \part1_repo.txt
+- \part2_tune.txt
+- \part3_connect.txt
+- \part4_tunepage.txt
+- \project_overview.txt
+- \rx-app\src\androidMain\kotlin\io\github\xeno_hf\rex\ui\AiLogAnalyst.android.kt
+- \rx-app\src\androidMain\kotlin\io\github\xeno_hf\rex\ui\LiteIconLoader.android.kt
+- \rx-app\src\androidMain\kotlin\io\github\xeno_hf\rex\ui\LiteIconMap.kt
+- \rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\ui\AcrUiBridge.kt
+- \rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\ui\AiFullScreen.kt
+- \rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\ui\AiLogAnalyst.kt
+- \rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\ui\AiSmartAutoTune.kt
+- \rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\ui\CalTileArt.kt
+- \rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\ui\CalViDict.kt
+- \rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\ui\CyberSplash.kt
+- \rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\ui\FeatureTree.kt
+- \rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\ui\LiteCalGrid.kt
+- \rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\ui\LiteIconLoader.kt
+- \rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\ui\StandardCalGrid.kt
+- \rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\ui\TaiChiLogo.kt
+- \rx-app\src\iosMain\kotlin\io\github\xeno_hf\rex\ui\LiteIconLoader.ios.kt
+- \rx-session\src\iosMain\kotlin\rx\session\Sha256.ios.kt
+- \rx-session\src\jvmMain\kotlin\rx\session\Sha256.jvm.kt
+- \strings_to_translate.txt
+- \sync_pack.txt
+- \table_scale.txt
+- \tune_logic.txt
+- \untranslated.txt
+- \xtune_extractor.txt
+
+=== FILE CODE DUOC SUA DOI ===
+* \app\build.gradle.kts (1.0.2: 2762B -> 1.0.3: 2870B)
+* \app\src\main\AndroidManifest.xml (1.0.2: 3199B -> 1.0.3: 3377B)
+* \app\src\main\kotlin\io\github\xeno_hf\rex\MainActivity.kt (1.0.2: 2951B -> 1.0.3: 3259B)
+* \app\src\main\kotlin\io\github\xeno_hf\rex\Platform.kt (1.0.2: 16583B -> 1.0.3: 17050B)
+* \app\src\main\kotlin\io\github\xeno_hf\rex\RxApp.kt (1.0.2: 14868B -> 1.0.3: 5636B)
+* \app\src\main\res\drawable\ic_launcher_fg.xml (1.0.2: 701B -> 1.0.3: 974B)
+* \app\src\main\res\values\strings.xml (1.0.2: 20342B -> 1.0.3: 20955B)
+* \app\src\main\res\values\themes.xml (1.0.2: 643B -> 1.0.3: 435B)
+* \app\src\main\res\values-b+zh+Hans\strings.xml (1.0.2: 19603B -> 1.0.3: 20213B)
+* \app\src\main\res\values-b+zh+Hant\strings.xml (1.0.2: 19591B -> 1.0.3: 20198B)
+* \app\src\main\res\values-ja\strings.xml (1.0.2: 23392B -> 1.0.3: 24234B)
+* \build.gradle.kts (1.0.2: 1756B -> 1.0.3: 2532B)
+* \README.en.md (1.0.2: 5562B -> 1.0.3: 5564B)
+* \README.md (1.0.2: 5124B -> 1.0.3: 5126B)
+* \rx-app\build.gradle.kts (1.0.2: 5324B -> 1.0.3: 5013B)
+* \rx-app\src\androidMain\kotlin\io\github\xeno_hf\rex\ui\PlatformUi.android.kt (1.0.2: 2568B -> 1.0.3: 5507B)
+* \rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Platform.kt (1.0.2: 6859B -> 1.0.3: 7391B)
+* \rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt (1.0.2: 61899B -> 1.0.3: 51312B)
+* \rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Tuning.kt (1.0.2: 21156B -> 1.0.3: 15882B)
+* \rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\ui\CalHostRx.kt (1.0.2: 7303B -> 1.0.3: 6675B)
+* \rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\ui\Dashboard.kt (1.0.2: 34948B -> 1.0.3: 33901B)
+* \rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\ui\DerivedChannels.kt (1.0.2: 1351B -> 1.0.3: 1334B)
+* \rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\ui\Monitor.kt (1.0.2: 12060B -> 1.0.3: 9380B)
+* \rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\ui\MonitorTab.kt (1.0.2: 2610B -> 1.0.3: 1578B)
+* \rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\ui\More.kt (1.0.2: 27628B -> 1.0.3: 19564B)
+* \rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\ui\PlatformUi.kt (1.0.2: 582B -> 1.0.3: 1244B)
+* \rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\ui\Root.kt (1.0.2: 41112B -> 1.0.3: 38901B)
+* \rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\ui\Scope.kt (1.0.2: 24528B -> 1.0.3: 7655B)
+* \rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\ui\Strings.kt (1.0.2: 2589B -> 1.0.3: 2002B)
+* \rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\ui\Theme.kt (1.0.2: 7129B -> 1.0.3: 7124B)
+* \rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\ui\TunePage.kt (1.0.2: 46017B -> 1.0.3: 32413B)
+* \rx-app\src\iosMain\kotlin\io\github\xeno_hf\rex\ui\PlatformUi.ios.kt (1.0.2: 2540B -> 1.0.3: 2821B)
+* \rx-defs\build.gradle.kts (1.0.2: 329B -> 1.0.3: 401B)
+* \rx-session\build.gradle.kts (1.0.2: 1112B -> 1.0.3: 1151B)
+* \rx-session\src\commonMain\kotlin\rx\session\Discovery.kt (1.0.2: 8735B -> 1.0.3: 8726B)
+* \rx-session\src\commonMain\kotlin\rx\session\Session.kt (1.0.2: 40183B -> 1.0.3: 40309B)
+* \rx-session\src\commonMain\kotlin\rx\session\WallClock.kt (1.0.2: 1563B -> 1.0.3: 2151B)
+* \rx-session\src\jvmMain\kotlin\rx\session\Discovery.jvm.kt (1.0.2: 4552B -> 1.0.3: 4545B)
+* \rx-session\src\jvmMain\kotlin\rx\session\sync\SyncClient.kt (1.0.2: 5937B -> 1.0.3: 11001B)
+* \rx-session\src\jvmMain\kotlin\rx\session\sync\SyncCrypto.kt (1.0.2: 6262B -> 1.0.3: 5776B)
+* \rx-session\src\jvmMain\kotlin\rx\session\sync\SyncServer.kt (1.0.2: 12869B -> 1.0.3: 12916B)
+* \rx-session\src\jvmMain\kotlin\rx\session\sync\SyncWire.kt (1.0.2: 13727B -> 1.0.3: 14425B)
+* \rx-session\src\jvmTest\kotlin\rx\session\BuiltinPlatformTest.kt (1.0.2: 14068B -> 1.0.3: 14061B)
+* \rx-session\src\jvmTest\kotlin\rx\session\DiscoveryTest.kt (1.0.2: 6234B -> 1.0.3: 6228B)
+* \rx-session\src\jvmTest\kotlin\rx\session\PlatformRoutingTest.kt (1.0.2: 3809B -> 1.0.3: 3802B)
+* \rx-session\src\jvmTest\kotlin\rx\session\RecordingRoundTripTest.kt (1.0.2: 9127B -> 1.0.3: 9120B)
+* \rx-session\src\jvmTest\kotlin\rx\session\ShareExportTest.kt (1.0.2: 11769B -> 1.0.3: 11761B)
+* \rx-session\src\jvmTest\kotlin\rx\session\SyncTest.kt (1.0.2: 11003B -> 1.0.3: 22121B)
+* \rx-session\src\jvmTest\kotlin\rx\session\XblPackTest.kt (1.0.2: 8523B -> 1.0.3: 8518B)
+* \settings.gradle.kts (1.0.2: 408B -> 1.0.3: 422B)
+* \xb-calui\src\commonMain\kotlin\xb\calui\CalHost.kt (1.0.2: 7305B -> 1.0.3: 6982B)
+* \xb-calui\src\commonMain\kotlin\xb\calui\CalPages.kt (1.0.2: 14445B -> 1.0.3: 14497B)
+* \xb-calui\src\commonMain\kotlin\xb\calui\CalStrings.kt (1.0.2: 50719B -> 1.0.3: 47504B)
+* \xb-calui\src\commonMain\kotlin\xb\calui\CalText.kt (1.0.2: 1729B -> 1.0.3: 1688B)
+* \xb-calui\src\commonMain\kotlin\xb\calui\PagesEngine.kt (1.0.2: 41070B -> 1.0.3: 34860B)
+* \xb-calui\src\commonMain\kotlin\xb\calui\Widgets.kt (1.0.2: 20077B -> 1.0.3: 18398B)
+* \xb-link\build.gradle.kts (1.0.2: 2334B -> 1.0.3: 2358B)
+* \xb-link\src\commonMain\kotlin\xb\link\Learning.kt (1.0.2: 1293B -> 1.0.3: 1286B)
+* \xb-link\src\jvmTest\kotlin\xb\link\LiveTuningSafetyTest.kt (1.0.2: 32935B -> 1.0.3: 32929B)
+* \xb-tune\build.gradle.kts (1.0.2: 835B -> 1.0.3: 897B)
+* \xb-tune\src\commonMain\kotlin\xb\tune\CalItems.kt (1.0.2: 15950B -> 1.0.3: 14210B)

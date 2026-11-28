@@ -1,0 +1,949 @@
+﻿=== 1. MONITOR.KT (MA LOI) ===
+package io.github.xeno_hf.rex.ui
+
+import io.github.xeno_hf.rex.res.R
+
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.itemsIndexed
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import io.github.xeno_hf.rex.Live
+
+/**
+ * 監控儀表（XTune「監控儀表」）：方磚格，直向 3 欄、橫向 6 欄。
+ * RX 加的：磚底 10 秒走勢線、超標變色、單位不再被切掉、長按換通道／移除、最後一格新增。
+ */
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+fun MonitorDash() {
+    val repo = LocalRepo.current
+    val live by repo.live.collectAsState()
+    val tiles by repo.monitorTiles.collectAsState()
+    val land = isLandscape()
+    var edit by remember { mutableStateOf<Int?>(null) } // 索引；-1＝新增
+    val l = live
+    // 走勢線：最近 160 輪（約 10 秒），每 2 輪取一次快照
+    val hist = remember(l?.seq?.div(2)) { repo.history.tail(160) }
+
+    LazyVerticalGrid(
+        columns = GridCells.Fixed(if (land) 6 else 3),
+        modifier = Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(start = 10.dp, end = 10.dp, bottom = 12.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        itemsIndexed(tiles, key = { i, a -> "$i:$a" }) { i, a ->
+            MonitorTile(a, l, hist, Modifier.aspectRatio(if (land) 1.5f else 1.15f).combinedClickable(onClick = {}, onLongClick = { edit = i }))
+        }
+        item(key = "add") {
+            Box(
+                Modifier.aspectRatio(if (land) 1.5f else 1.15f).clip(RoundedCornerShape(14.dp)).border(1.dp, RxColors.line, RoundedCornerShape(14.dp))
+                    .clickable { edit = -1 },
+                contentAlignment = Alignment.Center,
+            ) { Text(stringResource(R.string.add_tile), color = RxColors.muted) }
+        }
+    }
+    edit?.let { idx ->
+        val cur = tiles.getOrNull(idx)
+        ChannelPicker(
+            title = stringResource(if (idx < 0) R.string.pick_channel_add else R.string.pick_channel_replace),
+            current = cur,
+            onPick = { a -> repo.setMonitorTiles(if (idx < 0) tiles + a else tiles.toMutableList().also { it[idx] = a }); edit = null },
+            onRemove = if (idx >= 0) ({ repo.setMonitorTiles(tiles.filterIndexed { j, _ -> j != idx }); edit = null }) else null,
+            onReset = { repo.setMonitorTiles(io.github.xeno_hf.rex.Repo.DEFAULT_MONITOR); edit = null },
+            onDismiss = { edit = null },
+        )
+    }
+}
+
+@Composable
+private fun MonitorTile(absid: Int, l: Live?, hist: List<Pair<Long, LongArray>>, modifier: Modifier) {
+    val repo = LocalRepo.current
+    val registry by repo.registry.collectAsState()
+    val def = DerivedChannels.def(absid) ?: l?.layout?.registry?.values?.get(absid) ?: registry?.values?.get(absid)
+    repo.gps.fix.collectAsState().value
+    val v = if (absid == io.github.xeno_hf.rex.PhoneGps.SPEED_ID) repo.gps.fresh()?.speedKmh else DerivedChannels.value(absid, l)
+    val level = levelOf(absid, v)
+    val spark = remember(hist, absid, l?.layout) {
+        val lay = l?.layout
+        if (lay == null || lay.indexOf(absid) < 0) FloatArray(0)
+        else FloatArray(hist.size) { lay.physical(absid, hist[it].second)?.toFloat() ?: 0f }
+    }
+    val shape = RoundedCornerShape(14.dp)
+    val text = fmtVal(v, def?.decimals ?: 1)
+    Box(
+        modifier.clip(shape)
+            .background(Brush.verticalGradient(listOf(RxColors.cardHi, RxColors.card)))
+            .border(if (level > 0) 1.5.dp else 1.dp, if (level > 0) levelColor(level) else RxColors.line, shape),
+    ) {
+        if (DerivedChannels.isPower(absid)) PowerBar(v, Modifier.fillMaxWidth().height(5.dp).align(Alignment.BottomCenter))
+        else Sparkline(spark, if (level > 0) levelColor(level) else RxColors.brand, Modifier.fillMaxWidth().fillMaxHeight(0.42f).align(Alignment.BottomCenter))
+        Column(Modifier.fillMaxSize().padding(horizontal = 6.dp, vertical = 5.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+            Text(
+                def?.name ?: "#$absid", color = RxColors.brandInk, fontSize = 11.sp, lineHeight = 12.sp, fontWeight = FontWeight.Medium,
+                textAlign = TextAlign.Center, maxLines = 2, overflow = TextOverflow.Ellipsis,
+            )
+            Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
+                Text(text, style = digits(valueSize(text), FontWeight.Bold), color = if (DerivedChannels.isPower(absid)) powerColor(v) else levelColor(level), maxLines = 1)
+            }
+            Text(unitOf(def), color = RxColors.muted, fontSize = 10.sp, lineHeight = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.align(Alignment.End))
+        }
+    }
+}
+
+private fun valueSize(s: String) = when {
+    s.length <= 4 -> 28.sp
+    s.length <= 5 -> 25.sp
+    s.length <= 6 -> 22.sp
+    s.length <= 7 -> 19.sp
+    else -> 16.sp
+}
+
+/** 選通道：搜尋名稱／absid／單位。只列目前頻道表裡有的（沒連線時列預設組的）。 */
+@Composable
+fun ChannelPicker(
+    title: String,
+    current: Int?,
+    onPick: (Int) -> Unit,
+    onDismiss: () -> Unit,
+    onRemove: (() -> Unit)? = null,
+    onReset: (() -> Unit)? = null,
+) {
+    val repo = LocalRepo.current
+    val reg = repo.registry.collectAsState().value ?: return
+    val live = repo.live.collectAsState().value
+    var q by remember { mutableStateOf("") }
+    val pool = remember(reg, live?.layout) {
+        val ids = live?.layout?.table?.entries?.map { it.absid }
+            ?: repo.currentPreset().absids
+        (ids.distinct().mapNotNull { reg.values[it] }.filter { !it.isBitContainer } + DerivedChannels.definitions).sortedBy { it.name.lowercase() }
+    }
+    var tabAll by remember { mutableStateOf(false) }; val coreExact = listOf("RPM", "TPS", "TPS_Percent", "Tps_Percen", "TPS%", "AFR", "WBO2", "Lambda", "AFR_Target", "TargetAFR", "SA", "Spark", "SA_Final", "Inj_PW", "Inj_Time", "Inj_Duty", "Inj_Angle", "T_Eng", "Temp_Eng", "ECT", "T_Air", "IAT", "MAP", "P_Atm", "V_Bat", "Batt", "Speed", "GPS_Speed", "GPSSpeed", "Phone_GPS_Speed", "Gear", "GearNum", "Gear_Num", "Knock", "ISC", "ISC_Step", "Idle_RPM", "Fuel_Trim", "Fuel_Adj", "Closed_Loop", "O2_Volt", "QS", "TCS", "Wheelie", "EGT", "Boost"); val badPref = listOf("MGU", "BMS", "Malf", "NOS", "Mode", "Fuel5", "Fuel6", "Fuel7", "Fuel8", "Flag", "Err", "Raw", "Dbg", "Test"); val isCore: (String) -> Boolean = { n -> badPref.none { b -> n.contains(b, true) } && coreExact.any { k -> n.equals(k, true) || n.startsWith(k + "_", true) } }; val rank: (String) -> Int = { n -> coreExact.indexOfFirst { k -> n.equals(k, true) || n.startsWith(k + "_", true) }.let { if (it < 0) 999 else it } }; val basePool = if (tabAll) pool else pool.filter { isCore(it.name) }.sortedBy { rank(it.name) }.take(38).ifEmpty { pool.take(38) }; val shown = if (q.isBlank()) basePool else basePool.filter { it.name.contains(q, true) || it.absid.toString() == q.trim() || it.unit.contains(q, true) }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = RxColors.card,
+        title = { Text(title) },
+        text = {
+            Column {
+                OutlinedTextField(q, { q = it }, singleLine = true, label = { Text(stringResource(R.string.search)) }, modifier = Modifier.fillMaxWidth()); Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) { FilterChip(selected = !tabAll, onClick = { tabAll = false }, label = { Text("Basic (${pool.count { isCore(it.name) }.coerceAtMost(38)})", fontSize = 12.sp) }); FilterChip(selected = tabAll, onClick = { tabAll = true }, label = { Text("All (${pool.size})", fontSize = 12.sp) }) }
+                LazyColumn(Modifier.height(340.dp).padding(top = 8.dp)) {
+                    items(shown.chunked(2)) { pair ->
+                        Row(Modifier.fillMaxWidth().padding(vertical = 3.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            pair.forEach { c ->
+                                val sel = c.absid == current
+                                OutlinedButton(
+                                    onClick = { onPick(c.absid) },
+                                    modifier = Modifier.weight(1f).height(40.dp),
+                                    shape = RoundedCornerShape(10.dp),
+                                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
+                                    colors = ButtonDefaults.outlinedButtonColors(
+                                        containerColor = if (sel) RxColors.brand.copy(alpha = 0.18f) else RxColors.bg,
+                                        contentColor = if (sel) RxColors.brandInk else RxColors.text
+                                    ),
+                                    border = androidx.compose.foundation.BorderStroke(1.dp, if (sel) RxColors.brand else RxColors.line)
+                                ) {
+                                    Text(c.name, fontSize = 12.sp, fontWeight = if (sel) FontWeight.Bold else FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                                    val u = unitOf(c); if (u.isNotEmpty()) Text(u, color = RxColors.muted, fontSize = 10.sp)
+                                }
+                            }
+                            if (pair.size == 1) Spacer(Modifier.weight(1f))
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.cancel)) } },
+        dismissButton = {
+            Row {
+                onReset?.let { TextButton(onClick = it) { Text(stringResource(R.string.reset_default), color = RxColors.muted) } }
+                onRemove?.let { TextButton(onClick = it) { Text(stringResource(R.string.remove), color = RxColors.danger) } }
+            }
+        },
+    )
+}
+
+
+
+
+
+
+
+
+=== 2. REPO.KT (RECORDING & DISCONNECT) ===
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:22:
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:23:import rx.protocol.Frame
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:24:
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:25:import rx.session.LogReplayTransport
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:26:import rx.session.LogaValueSource
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:27:import rx.session.Presets
+> D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:28:import rx.session.Recorder
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:29:import rx.protocol.DashFn
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:30:import rx.session.Session
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:31:import rx.session.SessionListener
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:32:import rx.session.SessionState
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:33:import rx.session.UplinkLink
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:34:import rx.session.WallClock
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:35:import io.github.xeno_hf.rex.Fs.nameWithoutExtension
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:36:import io.github.xeno_hf.rex.res.R
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:37:import io.github.xeno_hf.rex.ui.Strings
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:38:import io.github.xeno_hf.rex.ui.ThemeChoice
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:97:    val registryError = MutableStateFlow<String?>(null)
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:98:    /** å•Ÿå‹•æ™‚æ­£åœ¨è®€å¿«å–çš„å®šç¾©æª”ï¼ˆ7 MB XML è¦å¹¾ç§’ï¼‰ï¼›è®€å®Œå‰ä¸èƒ½é¡¯ç¤ºåŒ¯å…¥é ï¼Œå¦å‰‡åƒæ˜¯ã€Œé‡è£å¾Œè¦é‡åŒ¯ã€ã€‚ */
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:99:    val registryLoading = MutableStateFlow(false)
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:100:    val state = MutableStateFlow<SessionState>(SessionState.Idle)
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:101:    val live = MutableStateFlow<Live?>(null)
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:102:    val target = MutableStateFlow<Target?>(null)
+> D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:103:    val recording = MutableStateFlow<Recorder?>(null)
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:104:    /** æ­£åœ¨éŒ„çš„é‚£ç­†åˆ°ç›®å‰ç‚ºæ­¢çš„æ¨™è¨˜ï¼ˆæ”¶æª”å¾Œå¾ž events.jsonl è®€ï¼‰ã€‚ */
+> D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:105:    val liveMarks = MutableStateFlow<List<Recorder.Mark>>(emptyList())
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:106:    val events = MutableStateFlow<List<String>>(emptyList())
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:107:    /** æœ¬æ¬¡é€£ç·šå‡ºç¾éŽçš„æ•…éšœç¢¼ï¼šåç¨± â†’ é¦–æ¬¡å‡ºç¾æ™‚é–“ã€‚ */
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:108:    val malfSeen = MutableStateFlow<Map<String, Long>>(emptyMap())
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:109:    val history = History()
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:110:    /** æœ€è¿‘å¹€ï¼ˆè¨ºæ–·é ï¼‰ï¼Œåªå­˜ç‰©ä»¶ï¼Œé¡¯ç¤ºæ™‚æ‰æ ¼å¼åŒ–ã€‚ */
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:111:    private val recentFrames = ArrayDeque<Triple<Long, Int, Frame>>()
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:112:    private val framesLock = SynchronizedObject()
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:113:    val tick = MutableStateFlow(0L) // è¨ºæ–·é åˆ·æ–°ç”¨
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:114:
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:115:    /** åˆ†äº«ç”¨å‰¯æœ¬çš„ä½ç½®ï¼›[Platform.cacheDir] åº•ä¸‹ï¼ŒAndroid çš„ FileProvider åªé–‹æ”¾é€™è£¡ã€‚ */
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:132:    val demoLogsDir: Path get() = Fs.mkdirs(Path(platform.filesDir, "demo_logs"))
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:133:    val demoLogs = MutableStateFlow(listDemoLogs())
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:134:    private fun listDemoLogs(): List<Path> = Fs.list(demoLogsDir).filter { it.name.endsWith(".loga") }.sortedByDescending { it.name }
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:135:
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:136:    /** ReX è‡ªå·±éŒ„çš„ç´€éŒ„ï¼ˆsessions/<è³‡æ–™å¤¾>/decoded.logaï¼‰ï¼Œé«”é©—æ¨¡å¼å¯ä»¥ç›´æŽ¥é‡æ’­ã€‚ */
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:137:    fun readLoga(p: Path): Loga = Loga.parse(Fs.readBytes(p))
+> D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:138:    fun ownRecordings(): List<Path> = Fs.list(sessionsRoot).mapNotNull { d -> Path(d, "decoded.loga").takeIf { Fs.size(it) > 0 && !d.name.startsWith("DEMO") } }
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:139:        .sortedByDescending { it.parent!!.name }
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:140:
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:141:    /** åŒ¯å…¥ä¸€ä»½ logaï¼šå¯ä»¥æ˜¯ XTune åˆ†äº«çš„ zipï¼ˆå…§å«ä¸€å€‹ .logaï¼‰ï¼Œä¹Ÿå¯ä»¥æ˜¯ .loga æœ¬èº«ã€‚ */
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:142:    fun importDemoLog(fileName: String?, bytes: ByteArray, done: (String) -> Unit) = scope.launch(Dispatchers.Default) {
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:143:        val msg = runCatching {
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:144:            val (name, data) = if (bytes.size > 4 && bytes[0] == 'P'.code.toByte() && bytes[1] == 'K'.code.toByte()) {
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:145:                platform.unzipFirst(bytes) { it.endsWith(".loga", true) }?.let { (n, d) -> n.substringAfterLast('/') to d }
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:146:                    ?: error(Strings.get(R.string.err_zip_no_loga))
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:147:            } else {
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:148:                (fileName ?: "ride_${WallClock.nowMs()}.loga") to bytes
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:365:     * åéŒ„æ›äº†å°±é‡å»ºæ¬„ä½ã€æ¸…æ­·å²ï¼ŒéŒ„è£½å’ŒåŒæ­¥ä¹Ÿé‡é–‹ï¼Œé¿å…èˆŠæ¬„ä½å°åˆ°æ–°è³‡æ–™ã€‚
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:366:     */
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:367:    private fun tableForPlatform(s: () -> Session?, t: Target, preset: Presets.Preset, p: rx.protocol.EcuPlatform?, current: rx.protocol.ChannelTable): rx.protocol.ChannelTable {
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:368:        val key = builtinKey.value ?: return current
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:369:        val want = p?.controlFile?.takeIf(BuiltinDefs::has) ?: key
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:370:        if (want == key) return current
+> D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:371:        if (recording.value != null) stopRecording()
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:372:        useBuiltin(want)
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:373:        val reg = registry.value!!
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:374:        val table = tableFor(preset, reg)
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:375:        currentLayout = DecodedLayout(reg, table)
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:376:        history.clear(); malfSeen.value = emptyMap(); live.value = null
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:377:        log("Using built-in definitions for ${p?.label ?: want}: ${reg.channels.size} channels")
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:378:        s()?.let { synchronized(uplinkLock) { if (uplink.value != null) replaceUplinkLocked(it, t, table) } }
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:379:        return table
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:380:    }
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:381:
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:466:        }
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:467:    }
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:468:
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:469:    // ---------------- åŠŸèƒ½å°ˆé çš„å³æ™‚è®Šæ•¸ ----------------
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:470:    /** é€™æ¬¡é€£ç·šç‚ºåŠŸèƒ½å°ˆé åŠ é€²é »é“è¡¨çš„è®Šæ•¸ï¼ˆåªåŠ ä¸æ¸›ï¼›æŒ‰ä¸­æ–·é€£ç·šå†é€£å°±å›žåˆ°ä½¿ç”¨è€…çš„é »é“çµ„ï¼‰ã€‚ */
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:471:    /** ç‚ºäº†æ›é »é“è¡¨åœæŽ‰çš„éŒ„è£½ï¼šä¸²æµæ¢å¾©å¾ŒæŽ¥è‘—éŒ„ï¼ˆæ–°çš„ä¸€ä»½ï¼‰ã€‚ */
+> D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:472:    private var resumeRecording = false
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:473:
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:474:    /**
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:475:     * åŠŸèƒ½å°ˆé è¦çœ‹ [vars]ï¼ˆabsidï¼‰ã€‚ç›®å‰é »é“è¡¨æ²’æœ‰çš„ã€åéŒ„è£¡æœ‰çš„å°±åŠ é€²åŽ»ï¼Œä¸²æµä¸­æ›è¡¨ï¼ˆECU é‡å¯«é »é“è¡¨ç´„ 1 ç§’ï¼‰ã€‚
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:476:     * æ›è¡¨æœƒè®“éŒ„è£½åˆ†æˆå…©ä»½ï¼ˆæ¬„ä½ä¸åŒä¸èƒ½æŽ¥åœ¨åŒä¸€ä»½ï¼‰ã€‚é é¢é—œæŽ‰ä¸ç§»é™¤ï¼Œå…å¾—æ¯é–‹ä¸€é å°±é‡å¯«ä¸€æ¬¡ã€‚
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:477:     */
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:478:    fun calWatch(vars: List<Int>) {
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:479:        val s = session ?: return
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:480:        val reg = registry.value ?: return
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:481:        if (target.value !is Target.Ecu) return
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:482:        // è·Ÿã€ŒæŽ¥ä¸‹ä¾†è¦ç”¨çš„é »é“è¡¨ã€æ¯”ï¼ˆé‚„æ²’ç”Ÿæ•ˆçš„è«‹æ±‚ä¹Ÿç®—ï¼‰ï¼Œé‡é€£å¾Œè¡¨è¢«é‡è¨­ä¹Ÿæœƒå†åŠ å›žä¾†
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:483:        val have = s.requestedTable.entries.map { it.absid }.toSet()
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:484:        val add = vars.filter { it !in have && reg.values[it] != null }.distinct()
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:485:        if (add.isEmpty()) return
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:486:        if (s.requestedTable.entries.size >= rx.protocol.ChannelTable.MAX_ENTRIES) { log("Feature page: no room in the channel table for ${add.joinToString()}"); return }
+> D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:487:        if (recording.value != null) { resumeRecording = true; stopRecording() }
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:488:        val took = s.requestMoreChannels(add.map { rx.protocol.ChannelTable.Entry(it, reg.values[it]!!.cellSize) }).map { it.absid }
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:489:        if (took.size < add.size) log("Feature page: no room in the channel table for ${(add - took.toSet()).joinToString()}")
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:490:        if (took.isNotEmpty()) log("Feature page: adding ${took.size} channels (${took.joinToString()})")
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:491:    }
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:492:
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:493:    var currentLayout: DecodedLayout? = null; private set
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:494:
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:495:    fun recentFrames(): List<Triple<Long, Int, Frame>> = synchronized(framesLock) { recentFrames.toList() }
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:496:
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:497:    fun log(text: String) {
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:499:        events.value = (events.value + "$ts  $text").takeLast(300)
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:500:    }
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:501:
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:502:    fun connect(t: Target) {
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:503:        val reg = registry.value ?: return
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:504:        scope.launch { lifecycle.withLock {
+> D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:505:            disconnectInternal()
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:506:            val preset = currentPreset()
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:507:            val table = tableFor(preset, reg)
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:508:            val layout = DecodedLayout(reg, table)
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:509:            currentLayout = layout
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:510:            history.clear(); malfSeen.value = emptyMap(); live.value = null
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:511:            val connector: suspend () -> rx.session.Transport = when (t) {
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:512:                is Target.Ecu -> ({ platform.connectEcu(t.host) })
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:513:                is Target.Demo -> {
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:514:                    val loga = withContext(Dispatchers.Default) {
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:515:                        Loga.parse(t.log?.let(Fs::readBytes) ?: platform.builtinDemoLoga() ?: error("no demo log"))
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:534:            loginJob = scope.launch { s.loggedIn.collect { ecuLoggedIn.value = it } }
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:535:            switchJob = scope.launch { s.dashSwitch.collect { dashSwitch.value = it } }
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:536:            stateJob = scope.launch {
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:537:                s.state.collectLatest {
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:538:                    state.value = it
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:539:                    // é€£ä¸Šè»Šï¼ˆä¸å«é«”é©—æ¨¡å¼ï¼‰å°±è‡ªå‹•é–‹å§‹éŒ„ï¼›é‡é€£æ™‚æ²¿ç”¨åŒä¸€ä»½éŒ„è£½
+> D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:540:                    if (it == SessionState.Streaming && (autoRecord.value || resumeRecording) && t !is Target.Demo && recording.value == null) { resumeRecording = false; startRecording() }
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:541:                }
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:542:            }
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:543:            idleJob = scope.launch { autoStopWhenIdle(s) }
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:544:            log("Connect ${if (t is Target.Ecu) t.host else "demo"}; group ${preset.title}: ${table.entries.size} ch")
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:545:            s.start()
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:546:            if (gpsEnabled.value) gps.start()
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:547:            platform.onSessionActive(true)
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:548:        } }
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:549:    }
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:550:
+> D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:551:    fun disconnect() = scope.launch { lifecycle.withLock { disconnectInternal(); platform.onSessionActive(false) } }
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:552:
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:553:    /** é€£ç·šèˆ‡æ–·ç·šæ•´æ®µä¸€æ¬¡ä¸€å€‹ï¼šèˆŠçš„æ‹†å®Œï¼ˆå«ç­‰åŒæ­¥é—œæŽ‰ï¼‰æ‰è£æ–°çš„ï¼Œæ‹†åˆ°ä¸€åŠä¸æœƒåŽ»æ¸…åˆ°æ–°é€£ç·šçš„ç‹€æ…‹ã€‚ */
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:554:    private val lifecycle = kotlinx.coroutines.sync.Mutex()
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:555:
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:556:    /** æ”¶ä¸åˆ°è³‡æ–™ï¼ˆç†„ç«ã€é›¢è»Šï¼‰è¶…éŽ [idleStopMinutes] åˆ†é˜å°±è‡ªå·±æ–·ç·šï¼Œä¸åœ¨èƒŒæ™¯ä¸€ç›´é‡é€£ã€‚ */
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:557:    private suspend fun autoStopWhenIdle(s: Session) {
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:558:        var lastData = platform.elapsedNanos() / 1_000_000
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:559:        while (true) {
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:560:            kotlinx.coroutines.delay(5_000)
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:561:            if (session !== s) return
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:562:            val now = platform.elapsedNanos() / 1_000_000
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:563:            if (state.value == SessionState.Streaming) lastData = now
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:564:            val limit = idleStopMinutes
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:565:            if (limit > 0 && now - lastData > limit * 60_000L) {
+> D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:566:                log("No data for $limit min, disconnecting")
+> D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:567:                disconnect()
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:568:                return
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:569:            }
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:570:        }
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:571:    }
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:572:
+> D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:573:    private suspend fun disconnectInternal() {
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:574:        idleJob?.cancel(); idleJob = null
+> D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:575:        resumeRecording = false
+> D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:576:        stopRecording()
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:577:        platform.releaseEcuAp()
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:578:        // å…ˆåœ¨éŽ–å…§æŠŠé€£ç·šå’ŒåŒæ­¥æ•´å€‹æ‹†ä¸‹ä¾†ï¼Œä¹‹å¾Œçš„é–‹é—œï¼æ›è¡¨å°±çœ‹ä¸åˆ°é€™å€‹é€£ç·šã€ä¸æœƒå†é–‹æ–°çš„åŒæ­¥
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:579:        val (s, u) = synchronized(uplinkLock) {
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:580:            val pair = session to uplink.value
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:581:            pair.second?.let { pair.first?.removeListener(it) }
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:582:            uplink.value = null
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:583:            session = null
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:584:            pair
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:585:        }
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:586:        u?.close()
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:689:    fun syncNow() {
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:690:        val pc = syncComputer.value ?: return
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:691:        if (syncStatus.value is SyncStatus.Running) return
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:692:        syncStatus.value = SyncStatus.Running(0, 0)
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:693:        scope.launch {
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:694:            val (host, port) = syncHostPort()
+> D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:695:            val busy = recording.value?.dir?.name
+> D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:696:            val rides = SessionDir.list(sessionsRoot).map { it.dir.name }.filter { it != busy && !it.startsWith("DEMO") }
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:697:            val work = Path(platform.cacheDir, "sync")
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:698:            syncStatus.value = try {
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:699:                val out = platform.syncNow(host, port, syncMe, pc, rides, { name ->
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:700:                    runCatching {
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:701:                        val f = Path(work, "$name.xbl")
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:702:                        rx.session.XblPack.pack(Path(sessionsRoot, name), f, Path(work, "stage_$name"), rx.session.ShareExport.Mode.DIAGNOSTIC, "ReX ${platform.appVersion}")
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:703:                        f
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:704:                    }.getOrNull()
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:705:                }, mapDefsRequest(), tunePackRequest()) { done, total -> syncStatus.value = SyncStatus.Running(done, total) }
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:706:                val saved = out.defs?.let { saveMapDefs(it.encodeToByteArray()) == null } == true
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:777:    }
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:778:
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:779:    // ---------------- éŒ„è£½ ----------------
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:780:    /** é€™æ¬¡é€£ç·šè®€åˆ°çš„è»Šå­åž‹è™Ÿï¼ˆè»Šç¨®ä»£ç¢¼ã€Vï¼Cï¼Aï¼‰ï¼›æ›é€£ç·šå°±é‡è®€ã€‚ */
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:781:    private var vehicleInfo: Map<String, String>? = null
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:782:    private var vehicleInfoFor: Pair<Session, Long>? = null
+> D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:783:    private var startingRecording = false
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:784:
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:785:    /**
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:786:     * è®€ ECU çš„åž‹è™Ÿï¼š0x1018 sub 6ï¼8ï¼9ï¼Vï¼Cï¼Aï¼Œè¡¨ 1001ï¼è»Šç¨®ä»£ç¢¼ï¼ˆä¾‹ 05_18_10_01ï¼‰ã€‚å”¯è®€ï¼Œæ¯æ¬¡é€£ç·šåªè®€ä¸€æ¬¡ï¼Œ
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:787:     * å¸¶é€² loga è¡¨é ­çš„ Table ID èˆ‡ .xbl çš„è»Šå­åž‹è™Ÿã€‚è®€ä¸åˆ°å°±ç©ºè‘—ï¼Œä¸å½±éŸ¿éŒ„è£½ã€‚
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:788:     */
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:789:    /** èª¿æ ¡ç”¨ï¼šé€™æ¢é€£ç·šè®€åˆ°çš„åž‹è™Ÿï¼ˆåŒ [readVehicle]ï¼Œè®€éŽå°±ä¸å†è®€ï¼‰ã€‚ */
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:790:    /** é€™æ¢é€£ç·šä¸Š ECU çš„åž‹è™Ÿã€‚[fresh]ï¼ä¸ç”¨å¿«å–ã€ä¸€å®šé‡è®€ï¼ˆé–‹å§‹èª¿æ ¡æ™‚ï¼‰ã€‚ */
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:791:    internal suspend fun vehicleOf(s: Session, fresh: Boolean = false): Map<String, String> = readVehicle(s, fresh)
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:792:
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:793:    private suspend fun readVehicle(s: Session, fresh: Boolean = false): Map<String, String> {
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:811:        val mapType = s.platform.value?.let(rx.session.XblPack::mapType)
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:812:        if (mapType != null && out["Table ID"] != null) prefs.putString("lastVehicle", "$mapType|${out[rx.session.XblPack.INFO_C] ?: ""}|${out["Table ID"]}")
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:813:        return out
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:814:    }
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:815:
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:816:    /** é–‹å§‹éŒ„è£½ã€‚å¯¦è»Šå…ˆè®€åž‹è™Ÿï¼ˆç´„ä¸€ç§’å…§ï¼‰å†é–‹æª”ï¼›é«”é©—æ¨¡å¼ä¸è®€ã€‚ */
+> D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:817:    fun startRecording() {
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:818:        val s = session ?: return
+> D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:819:        if (recording.value != null || startingRecording) return
+> D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:820:        startingRecording = true
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:821:        scope.launch {
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:822:            try {
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:823:                val vehicle = if (target.value is Target.Demo) emptyMap() else readVehicle(s)
+> D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:824:                if (session === s) startRecordingNow(s, vehicle)
+> D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:825:            } finally { startingRecording = false }
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:826:        }
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:827:    }
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:828:
+> D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:829:    private fun startRecordingNow(s: Session, vehicle: Map<String, String>) {
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:830:        val layout = currentLayout ?: return
+> D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:831:        if (recording.value != null) return
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:832:        val label = if (target.value is Target.Demo) "DEMO" else "ECU"
+> D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:833:        val dir = Recorder.newSessionDir(sessionsRoot, label)
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:834:        val info = mapOf(
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:835:            "ECU SN" to (if (label == "DEMO") "REPLAY" else ""),
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:836:            "Table ID" to (vehicle["Table ID"] ?: ""), "Product ID" to "",
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:837:        ) + vehicle.filterKeys { it != "Table ID" } + mapOf(
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:838:            "rx.version" to platform.appVersion,
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:839:            "rx.target" to (target.value?.toString() ?: ""),
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:840:            "rx.preset" to presetId,
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:841:            "rx.device" to platform.deviceName,
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:842:            "rx.node" to s.node.toString(),
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:843:        )
+> D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:844:        val rec = Recorder(dir, layout, info,
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:845:            extras = (if (gpsEnabled.value) gps.logColumns() else emptyList()) + powerColumns(layout),
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:846:            nanoTime = platform::elapsedNanos, clockDomain = "platform.elapsedNanos")
+> D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:847:        rec.onEvent(platform.elapsedNanos(), "Recording started: ${layout.table.entries.size} ch, ${layout.columns.size} columns")
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:848:        s.addListener(rec)
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:849:        liveMarks.value = emptyList()
+> D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:850:        recording.value = rec
+> D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:851:        log("Recording -> ${dir.name}")
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:852:    }
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:853:
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:854:    /**
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:855:     * ReX è‡ªå·±çš„æ¬„ä½ï¼šMGUï¼BMS é›»åŠŸçŽ‡ï¼ˆVÃ—Aï¼Œä¿ç•™ä¾†æºé›»æµæ­£è² è™Ÿï¼›BMS æ­£ï¼å……é›»ã€è² ï¼æ”¾é›»ï¼‰ã€‚æŽ¥åœ¨æœ€å¾Œã€VarID ç”¨ XTune æ²’ç”¨åˆ°çš„ -9100ï¼-9101ï¼Œ
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:856:     * å…¶ä»–æ¬„ä½é †åºä¸è®Šï¼ŒXTune å’Œå…¶ä»–å·¥å…·ç…§æ¨£è®€å‰é¢çš„å®˜æ–¹æ¬„ã€‚è»Šä¸Šæ²’ MGUï¼BMS å°±ä¸åŠ ã€‚
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:857:     */
+> D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:858:    private fun powerColumns(layout: DecodedLayout): List<Recorder.ExtraColumn> = buildList {
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:859:        fun pair(v: Int, a: Int) = layout.indexOf(v) >= 0 && layout.indexOf(a) >= 0
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:860:        fun w(raw: LongArray, v: Int, a: Int) = DerivedChannels.product(layout.physical(v, raw), layout.physical(a, raw))
+> D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:861:        if (pair(163, 164)) add(Recorder.ExtraColumn(DerivedChannels.MGU_POWER, "ReX", "MGU_Power", 0) { w(it, 163, 164) })
+> D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:862:        if (pair(1432, 1433)) add(Recorder.ExtraColumn(DerivedChannels.BMS_POWER, "ReX", "BMS_Power", 0) { w(it, 1432, 1433) })
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:863:    }
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:864:
+> D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:865:    fun stopRecording() {
+> D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:866:        val rec = recording.value ?: return
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:867:        session?.removeListener(rec)
+> D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:868:        runCatching { rec.onEvent(platform.elapsedNanos(), "Recording stopped: ${rec.rounds} rounds") }
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:869:        try {
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:870:            rec.close()
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:871:        } catch (e: Exception) {
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:872:            // æ”¶ä¸å®Œï¼ˆä¾‹ï¼šå„²å­˜ç©ºé–“æ»¿äº†ï¼‰ï¼šé—œæª”æ”¾æ£„æ²’å¯«å‡ºåŽ»çš„éƒ¨åˆ†ï¼Œé€™ç­†éŒ„è£½çš„ meta çœ‹å¾—å‡ºæ²’æ”¶å®Œ
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:873:            rec.abandon()
+> D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:874:            log("Recording did not finalize: ${e.message ?: e::class.simpleName}")
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:875:        }
+> D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:876:        recording.value = null
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:877:        liveMarks.value = emptyList()
+> D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:878:        log("Recording stopped: ${rec.rounds} rounds, ${rec.frames} frames")
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:879:    }
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:880:
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:881:    /** éŒ„è£½ä¸­æ‰“ä¸€å€‹æ¨™è¨˜ï¼›[label] æ‹¿åˆ°é€™ç­†éŒ„è£½è£¡çš„ç·¨è™Ÿï¼ˆå¾ž 1 èµ·ï¼‰ã€‚æ²’åœ¨éŒ„å›ž nullã€‚ */
+> D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:882:    fun mark(label: (Int) -> String): Recorder.Mark? {
+> D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:883:        val rec = recording.value ?: return null
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:884:        val m = rec.mark(label) ?: return null
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:885:        liveMarks.value = rec.marks
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:886:        val text = "Mark: ${label(m.n)}"
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:887:        uplink.value?.onEvent(platform.elapsedNanos(), text)
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:888:        log(text)
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:889:        return m
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:890:    }
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:891:
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:892:    companion object {
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:893:        val DEFAULT_MONITOR = listOf(
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:926:            return Presets.table(p.copy(absids = base + DASH_CHANNELS), reg)
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:927:        }
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:928:    }
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:929:}
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:930:
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:931:/** å·²éŒ„è£½çš„ session å¤¾ã€‚ */
+> D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:932:data class SessionDir(val dir: Path, val sizeBytes: Long, val rounds: Long?, val frames: Long?, val marks: List<Recorder.Mark> = emptyList()) {
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:933:    companion object {
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:934:        private val ROUNDS = Regex("\"rounds\": (\\d+)")
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:935:        private val FRAMES = Regex("\"frames\": (\\d+)")
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:936:        private const val MAX_EVENTS_FOR_MARKS = 2L shl 20
+> D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:937:        fun list(root: Path): List<SessionDir> = Fs.list(root).filter { Fs.isDir(it) }
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:938:            .sortedByDescending { it.name.substringAfter('_') } // ä¾æ™‚é–“ï¼ˆECU_ï¼DEMO_ å‰ç¶´ä¸å½±éŸ¿ï¼‰ï¼Œæœ€æ–°åœ¨ä¸Š
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:939:            .map { d ->
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:940:                val metaFile = Path(d, "meta.json")
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:941:                val meta = if (Fs.exists(metaFile)) Fs.readText(metaFile) else ""
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:942:                // äº‹ä»¶æª”é€šå¸¸åªæœ‰å¹¾å KBï¼›ç•°å¸¸å¤§çš„ä¸ç‚ºäº†åˆ—æ¨™è¨˜æ•´æª”è®€é€²ä¾†
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:943:                val events = Path(d, "events.jsonl")
+> D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:944:                val marks = if (Fs.size(events) in 1..MAX_EVENTS_FOR_MARKS) runCatching { Recorder.parseMarks(Fs.readText(events)) }.getOrDefault(emptyList()) else emptyList()
+> D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:945:                SessionDir(d, Fs.walkFiles(d).sumOf { Fs.size(it) },
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:946:                    ROUNDS.find(meta)?.groupValues?.get(1)?.toLong(), FRAMES.find(meta)?.groupValues?.get(1)?.toLong(), marks)
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:947:            }
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:948:    }
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:949:}
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:950:
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:951:
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:952:
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:953:
+  D:\BQ_Tune\rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:954:
+
+=== 3. RECORDER.KT ===
+package rx.session
+
+import kotlinx.atomicfu.locks.SynchronizedObject
+import kotlinx.atomicfu.locks.synchronized
+import kotlinx.io.RawSink
+import kotlinx.io.Sink
+import kotlinx.io.buffered
+import kotlinx.io.files.Path
+import kotlinx.io.files.SystemFileSystem
+import kotlinx.io.writeString
+import rx.protocol.Fmt
+import rx.protocol.Frame
+import rx.protocol.RxRaw
+import rx.protocol.monotonicNanos
+import kotlin.concurrent.Volatile
+
+/**
+ * 雙軌錄製：
+ * ```
+ * <dir>/meta.json       錄製資訊＋各檔 SHA256（收檔時寫；雜湊是邊寫邊算的，收檔不用重讀檔案）
+ *      /frames.rxraw    TX＋RX 全幀＋單調時戳 ← 真相
+ *      /events.jsonl    連線／重拉／使用者標記
+ *      /decoded.loga    XTune 相容格式，原生速率（每一輪一列）
+ * ```
+ * loga 最後一欄是 `Mark`（VarID [MARK_VAR_ID]）：到那一列為止打過幾個標記，值變大的那一列就是標記的位置。
+ */
+class Recorder(
+    val dir: Path,
+    private val layout: DecodedLayout,
+    private val info: Map<String, String>,
+    private val wallClock: () -> Long = { WallClock.nowMs() },
+    /** 接在 ECU 欄位後面的額外欄（例：手機 GPS，XTune 同樣接在最後）。 */
+    private val extras: List<ExtraColumn> = emptyList(),
+    /** 必須與 Session 的 frame/round/event 使用相同時鐘。Android 是 elapsedRealtimeNanos。 */
+    private val nanoTime: () -> Long = ::monotonicNanos,
+    private val clockDomain: String = "process-monotonic",
+    /** 開檔用；預設直接寫檔案，呼叫端可以換成逐次檢查上限的實作。 */
+    private val openSink: (Path) -> RawSink = { SystemFileSystem.sink(it) },
+) : SessionListener {
+
+    /** 非 ECU 的欄位：每一輪呼叫 [value] 取當下值；null 寫 0（XTune 沒定位時也是 0）。 */
+    class ExtraColumn(val varId: Int, val group: String, val name: String, val decimals: Int, val value: (LongArray) -> Double?)
+
+    /** 使用者標記。[n] 每筆錄製從 1 編號；[tMs] 在 loga 的 Time 軸上（第一幀起算的毫秒）。 */
+    class Mark(val n: Int, val tMs: Double) {
+        /** 3:42、1:03:42。 */
+        val clock: String get() {
+            val sec = (tMs / 1000).toLong().coerceAtLeast(0)
+            val mmss = "${sec / 60 % 60}:${(sec % 60).toString().padStart(2, '0')}"
+            return if (sec < 3600) mmss else "${sec / 3600}:${mmss.padStart(5, '0')}"
+        }
+    }
+
+    private val hashes = LinkedHashMap<String, HashingSink>()
+    /** 收好的檔的 SHA256；`hex` 只能取一次，所以每個檔收好就記下來。 */
+    private val digests = LinkedHashMap<String, String>()
+    private val opened = ArrayList<Sink>()
+
+    /** 開一個檔；包緩衝失敗時把底層關掉，不留半個。 */
+    private fun open(name: String): Sink {
+        val hashing = HashingSink(openSink(Path(dir, name)))
+        return try {
+            hashing.buffered().also { hashes[name] = hashing; opened += it }
+        } catch (t: Throwable) {
+            runCatching { hashing.close() }
+            throw t
+        }
+    }
+
+    private val rawOut: Sink
+    private val rec = ByteArray(RxRaw.RECORD_LEN)
+    private val events: Sink
+    private val loga: Sink
+    private val startedMono: Long
+    private val startedWall: Long
+    private var t0: Long = -1
+    @Volatile var frames = 0L; private set
+    @Volatile var rounds = 0L; private set
+    @Volatile var closed = false; private set
+
+    /** 收檔是否全部做完（每個檔都關好、meta 也寫好）；false 表示這筆錄製不完整。 */
+    @Volatile var finalizationComplete = false; private set
+
+    /** 收檔時的第一個錯誤；[close] 會在全部試過之後照原樣丟出去。 */
+    @Volatile var finalizationError: Throwable? = null; private set
+
+    private var rawClosed = false
+    private var eventsClosed = false
+    private var logaClosed = false
+    private var metaWritten = false
+    /** close 成功的檔、試過 close 的檔。 */
+    private val sinkClosed = HashSet<String>()
+    private val closeTried = HashSet<String>()
+    private var abandoned = false
+    /** 寫入途中出過錯的檔：邊寫邊算的雜湊可能跟檔案不一致，收檔時要重算。 */
+    private val dirty = HashSet<String>()
+    private val lock = SynchronizedObject()
+    private val marked = ArrayList<Mark>()
+    val marks: List<Mark> get() = synchronized(lock) { marked.toList() }
+
+    init {
+        try {
+            SystemFileSystem.createDirectories(dir)
+            startedMono = nanoTime()
+            startedWall = wallClock()
+            rawOut = open("frames.rxraw").also { it.write(RxRaw.MAGIC) }
+            events = open("events.jsonl")
+            loga = open("decoded.loga")
+            writeLogaHeader()
+            writeMeta(final = false)
+        } catch (t: Throwable) {
+            // 開檔中途失敗：已經開的把緩衝寫完關掉，不留半套
+            for (s in opened) runCatching { s.close() }
+            // 緩衝層關不掉（資料送不出去時 HashingSink 不關下層）：直接放棄，不留開著的檔
+            for (h in hashes.values) h.abandon()
+            throw t
+        }
+    }
+
+    private fun writeLogaHeader() {
+        val cols = layout.columns
+        with(loga) {
+            writeString("<aRacer MX APP Log File>\n")
+            writeString("Created Date:${WallClock.format(startedWall, "yyyy-MM-dd HH:mm:ss")}\n")
+            for (k in listOf("Product ID", "Table ID", "VSCA", "ECU SN", "Hardware ID", "Func. Code", "Upgrade Code", "Original Code")) {
+                writeString("$k:${info[k] ?: ""}\n")
+            }
+            writeString("\n<VAR ID>\n")
+            writeString((listOf("-1") + cols.map { it.def.logVarId.toString() } + extras.map { it.varId.toString() } + MARK_VAR_ID.toString()).joinToString(",") + "\n")
+            writeString("<VAR GROUP>\n")
+            writeString((listOf("Stage_1") + cols.map { it.def.group.ifEmpty { "_" } } + extras.map { it.group } + MARK_GROUP).joinToString(",") + "\n")
+            writeString("<VAR NAME>\n")
+            writeString((listOf("Time") + cols.map { it.def.name } + extras.map { it.name } + MARK_NAME).joinToString(",") + "\n")
+            writeString("<DATA START>\n")
+        }
+    }
+
+    override fun onFrame(tNanos: Long, dir: Int, frame: Frame): Unit = synchronized(lock) {
+        if (closed) return@synchronized
+        if (t0 < 0) t0 = tNanos
+        // 先算：緩衝的 sink 先收進緩衝才往下寫，往下寫被擋（例：上限）時這筆仍在緩衝裡，收檔時會寫出去
+        frames++
+        try {
+            rawOut.write(RxRaw.encodeRecord(tNanos, dir, ShareExport.redactSecrets(frame), rec))
+        } catch (t: Throwable) {
+            dirty += "frames.rxraw"
+            throw t
+        }
+    }
+
+    override fun onRound(tNanos: Long, raw: LongArray): Unit = synchronized(lock) {
+        if (closed) return@synchronized
+        if (t0 < 0) t0 = tNanos
+        val sb = StringBuilder(1024)
+        sb.append(Fmt.fixed((tNanos - t0) / 1_000_000.0, 1))
+        for (c in layout.columns) {
+            sb.append(',').append(fmt(layout.value(c, raw), c.def.decimals))
+        }
+        for (e in extras) sb.append(',').append(fmt(e.value(raw) ?: 0.0, e.decimals))
+        sb.append(',').append(marked.size)
+        rounds++ // 同 onFrame：先算
+        try {
+            loga.writeString(sb.append('\n').toString())
+        } catch (t: Throwable) {
+            dirty += "decoded.loga"
+            throw t
+        }
+        // 約每秒落盤一次：程式被系統殺掉時最多丟 1 秒
+        if (rounds % 16 == 0L) {
+            flush("frames.rxraw", rawOut)
+            flush("decoded.loga", loga)
+            flush("events.jsonl", events)
+        }
+    }
+
+    override fun onEvent(tNanos: Long, text: String): Unit = synchronized(lock) {
+        if (closed) return@synchronized
+        try {
+            events.writeString("{\"t_ns\":$tNanos,\"wall\":${wallClock()},\"text\":${jsonStr(clip(text))}}\n")
+        } catch (t: Throwable) {
+            dirty += "events.jsonl"
+            throw t
+        }
+    }
+
+    /** 打一個標記；[label] 拿到編號、回傳要寫進事件的文字。已收檔回 null。 */
+    fun mark(label: (Int) -> String): Mark? = synchronized(lock) {
+        if (closed) return@synchronized null
+        val t = nanoTime()
+        val m = Mark(marked.size + 1, if (t0 < 0) 0.0 else ((t - t0) / 1_000_000.0).coerceAtLeast(0.0))
+        marked += m
+        try {
+            events.writeString("{\"t_ns\":$t,\"wall\":${wallClock()},\"mark\":${m.n},\"t_ms\":${Fmt.fixed(m.tMs, 1)},\"text\":${jsonStr(clip("Mark: ${label(m.n)}"))}}\n")
+        } catch (e: Throwable) {
+            dirty += "events.jsonl"
+            throw e
+        }
+        m
+    }
+
+    fun mark(text: String): Mark? = mark { text }
+
+    /**
+     * 收檔：把還在緩衝的寫完、關檔、寫 meta.json。花的時間跟錄了多久無關。
+     *
+     * 每個檔各自收：一個 flush／close 失敗不會擋住其他檔，全部試過才把第一個錯誤丟出去；
+     * 結果留在 [finalizationComplete] 與 [finalizationError]，呼叫端才知道這筆錄製完不完整。
+     * 收不完時再呼叫一次只補沒做完的部分。
+     */
+    fun close() {
+        var first: Throwable? = null
+        synchronized(lock) {
+            if (closed && finalizationComplete) return
+            // 放棄過（丟了沒寫出去的資料）：永遠不完整，不再寫收檔的 meta
+            if (abandoned) throw IllegalStateException("recording was abandoned before it finalized")
+            closed = true
+            /** 收一個檔：flush 失敗仍會試 close；關好之後才算雜湊。回傳這個檔是否關好且有雜湊（下次只補沒做完的那一步）。 */
+            fun finish(name: String, sink: Sink): Boolean {
+                if (name !in sinkClosed) {
+                    if (name !in closeTried) {
+                        // 先 flush：資料送不出去（例：上限還沒放寬）就先不關，緩衝裡的資料留著，下次收檔再送；
+                        // 資料都交下去了、只是下層 flush 本身出錯，照樣關檔
+                        try { sink.flush() } catch (t: Throwable) {
+                            if (first == null) first = t
+                            if (hashes.getValue(name).hasPending) return false
+                            dirty += name
+                        }
+                        // 緩衝層 close 一次就算關了（之後不能再 flush／close）；flush 過了，緩衝是空的
+                        closeTried += name
+                        try { sink.close() } catch (t: Throwable) { if (first == null) first = t; return false }
+                    } else {
+                        try { hashes.getValue(name).close() } catch (t: Throwable) { if (first == null) first = t; return false }
+                    }
+                    sinkClosed += name
+                }
+                // 寫入途中出過錯時，邊寫邊算的雜湊不可靠，關好後從檔案重算。
+                // 重算失敗只影響這一個檔，不能擋住後面的檔。
+                if (name !in digests) {
+                    try {
+                        digests[name] = if (name in dirty) digestOfFile(name) else hashes.getValue(name).sha.hex()
+                    } catch (t: Throwable) {
+                        dirty += name // sha.hex 只能取一次：下次從檔案算
+                        if (first == null) first = t
+                        return false
+                    }
+                }
+                return true
+            }
+            if (!rawClosed) rawClosed = finish("frames.rxraw", rawOut)
+            if (!eventsClosed) eventsClosed = finish("events.jsonl", events)
+            if (!logaClosed) logaClosed = finish("decoded.loga", loga)
+            // 每個檔都收好、雜湊都有了，meta 才算寫完；還有檔沒收好就照樣寫一份（缺的雜湊不列），下次收檔再重寫。
+            if (!metaWritten) {
+                val all = rawClosed && eventsClosed && logaClosed
+                try { writeMeta(final = true); metaWritten = all } catch (t: Throwable) { if (first == null) first = t }
+            }
+            finalizationError = first
+            finalizationComplete = first == null
+        }
+        first?.let { throw it }
+    }
+
+    /**
+     * 收檔一直失敗、不再重試時：放棄還沒寫出去的資料，把檔案都關掉（不寫 meta）。之後 [finalizationComplete] 維持 false。
+     */
+    fun abandon() {
+        synchronized(lock) {
+            closed = true
+            if (finalizationComplete) return
+            abandoned = true
+            finalizationError = finalizationError ?: IllegalStateException("recording abandoned")
+            for ((name, h) in hashes) if (name !in sinkClosed) { h.abandon(); sinkClosed += name }
+            runCatching { SystemFileSystem.delete(Path(dir, ".meta.json.tmp")) }
+        }
+    }
+
+    private fun flush(name: String, sink: Sink) {
+        try { sink.flush() } catch (t: Throwable) { dirty += name; throw t }
+    }
+
+    /** 寫入出過錯時用：關好的檔案從頭算一次 SHA256。 */
+    private fun digestOfFile(name: String): String {
+        val sha = Sha256()
+        val chunk = ByteArray(8192)
+        SystemFileSystem.source(Path(dir, name)).buffered().use { input ->
+            while (true) {
+                val n = input.readAtMostTo(chunk, 0, chunk.size)
+                if (n <= 0) break
+                sha.update(chunk, 0, n)
+            }
+        }
+        return sha.hex()
+    }
+
+    private fun writeMeta(final: Boolean) {
+        val files: Map<String, String> = if (final) digests else emptyMap()
+        val sb = StringBuilder("{\n  \"login_payload_redacted\": true,\n")
+        sb.append("  \"format\": \"rx-session-1\",\n")
+        sb.append("  \"started_wall_ms\": $startedWall,\n")
+        if (final) sb.append("  \"stopped_wall_ms\": ${wallClock()},\n  \"frames\": $frames,\n  \"rounds\": $rounds,\n")
+        sb.append("  \"table\": [${layout.table.entries.joinToString(",") { "[${it.absid},${it.cellSize}]" }}],\n")
+        sb.append("  \"payload_bytes\": ${layout.table.payloadLength},\n")
+        sb.append("  \"controlfile_serial\": ${jsonStr(layout.registry.serial ?: "")},\n")
+        sb.append("  \"clock\": {\"domain\":${jsonStr(clockDomain)},\"started_monotonic_ns\":$startedMono,\"started_wall_ms\":$startedWall},\n")
+        sb.append("  \"info\": {${info.entries.joinToString(",") { "${jsonStr(it.key)}:${jsonStr(it.value)}" }}},\n")
+        sb.append("  \"sha256\": {${files.entries.joinToString(",") { "${jsonStr(it.key)}:${jsonStr(it.value)}" }}}\n")
+        sb.append("}\n")
+        val text = sb.toString()
+        val target = Path(dir, "meta.json")
+        // 整份先寫進暫存檔（收檔的 meta 也要計入呼叫端的上限），成功才換掉舊的；
+        // 上限不足或寫到一半失敗時，上一份 meta 不會被截斷。
+        val tmp = Path(dir, ".meta.json.tmp")
+        try {
+            openSink(tmp).buffered().use { it.writeString(text) }
+        } catch (t: Throwable) {
+            runCatching { SystemFileSystem.delete(tmp) }
+            throw t
+        }
+        try {
+            SystemFileSystem.atomicMove(tmp, target)
+        } catch (first: Throwable) {
+            // 有的檔案系統不能直接換掉既有檔：舊的先改名留著，新的搬進去才刪舊的；搬不進去就把舊的放回來。
+            // 任何時候至少有一份完整的 meta（target 或 .bak）。
+            val bak = Path(dir, ".meta.json.bak")
+            val hadOld = SystemFileSystem.exists(target)
+            try {
+                if (hadOld) SystemFileSystem.atomicMove(target, bak)
+            } catch (t: Throwable) {
+                runCatching { SystemFileSystem.delete(tmp) }
+                throw first
+            }
+            try {
+                SystemFileSystem.atomicMove(tmp, target)
+            } catch (second: Throwable) {
+                if (hadOld) runCatching { SystemFileSystem.atomicMove(bak, target) }
+                runCatching { SystemFileSystem.delete(tmp) }
+                throw second
+            }
+            if (hadOld) runCatching { SystemFileSystem.delete(bak) }
+        }
+    }
+
+    companion object {
+        /**
+         * 收檔時寫的 meta.json 最多幾個位元組（呼叫端預留收檔空間用）：[info] 每個字元以最壞的 JSON 跳脫（6 位元組）計，
+         * 另加表格欄位與固定欄位。資料檔緩衝中的位元組不在內。
+         */
+        fun finalMetaBound(info: Map<String, String>, layout: DecodedLayout): Long =
+            4096L + 6L * (info.entries.sumOf { it.key.length.toLong() + it.value.length + 4 } + (layout.registry.serial?.length ?: 0)) +
+                32L * layout.table.entries.size
+
+        /**
+         * 收檔時最多還要寫多少（呼叫端在資料上限之外預留）：最後的 meta（[finalMetaBound]），
+         * 加上撞到上限那一刻可能還在緩衝的資料——每個檔各一段緩衝（緩衝層＋[HashingSink] 各 8 KiB 以內），
+         * 再加最長的一筆事件（[MAX_EVENT_CHARS] 字照最壞的跳脫）與最長的一列 loga。
+         */
+        fun finalizeBound(info: Map<String, String>, layout: DecodedLayout, extraColumns: Int = 0): Long =
+            finalMetaBound(info, layout) + 3L * (32L shl 10) + (6L * MAX_EVENT_CHARS + 256) + 40L * (layout.columns.size + extraColumns + 2)
+
+        /** 一筆事件／標記最多幾個字（更長的截掉）：錄檔與收檔保留量都有上限。 */
+        const val MAX_EVENT_CHARS = 4096
+
+        internal fun clip(text: String): String = if (text.length <= MAX_EVENT_CHARS) text else text.take(MAX_EVENT_CHARS - 1) + "…"
+
+        /** ReX 自己的欄位，XTune 沒用到這個 VarID。 */
+        const val MARK_VAR_ID = -9102
+        const val MARK_GROUP = "ReX"
+        const val MARK_NAME = "Mark"
+
+        /**
+         * 從 events.jsonl 的內容讀回標記（錄製清單用）。舊版寫的標記沒有編號與 t_ms：
+         * 依出現順序編號，時間用第一筆事件當起點估算。只認整行是合法 JSON 物件的事件：寫到一半斷掉、語法壞掉的行不算（[JsonLine]）。
+         */
+        fun parseMarks(events: String): List<Mark> {
+            var base = -1L
+            val out = ArrayList<Mark>()
+            for (raw in events.lineSequence()) {
+                val o = JsonLine.parseObject(raw) ?: continue
+                val t = (o["t_ns"] as? JsonLine.Num)?.text?.toLongOrNull() ?: continue
+                if (base < 0) base = t
+                if ((o["text"] as? String)?.startsWith("Mark: ") != true) continue
+                val n = (o["mark"] as? JsonLine.Num)?.text?.toIntOrNull() ?: (out.size + 1)
+                val ms = (o["t_ms"] as? JsonLine.Num)?.text?.toDoubleOrNull() ?: ((t - base) / 1_000_000.0)
+                out += Mark(n, ms)
+            }
+            return out
+        }
+
+        fun fmt(v: Double, decimals: Int?): String {
+            val d = (decimals ?: 3).coerceIn(0, 6)
+            val s = Fmt.fixed(v, d)
+            val t = if (s.contains('.')) s.trimEnd('0').trimEnd('.') else s
+            return if (t == "-0" || t.isEmpty()) "0" else t
+        }
+
+        fun jsonStr(s: String): String = buildString {
+            append('"')
+            for (c in s) when (c) {
+                '"' -> append("\\\""); '\\' -> append("\\\\"); '\n' -> append("\\n"); '\r' -> append("\\r"); '\t' -> append("\\t")
+                else -> if (c < ' ') append("\\u").append(c.code.toString(16).padStart(4, '0')) else append(c)
+            }
+            append('"')
+        }
+
+        /** 同一秒內第二筆（停了馬上再錄）加 _2、_3…，不蓋掉前一筆。 */
+        fun newSessionDir(root: Path, label: String, wall: Long = WallClock.nowMs()): Path {
+            val base = "${label}_${WallClock.format(wall, "yyyyMMdd_HHmmss")}"
+            var dir = Path(root, base)
+            var n = 2
+            while (SystemFileSystem.exists(dir)) dir = Path(root, "${base}_${n++}")
+            return dir
+        }
+    }
+}

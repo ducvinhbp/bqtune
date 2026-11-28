@@ -1,0 +1,16 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<animated-vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:drawable="@drawable/ic_splash_vector">
+    <target
+        android:name="ring_outer"
+        android:animation="@animator/anim_spin_cw" />
+    <target
+        android:name="ring_mid"
+        android:animation="@animator/anim_spin_ccw" />
+    <target
+        android:name="ring_inner"
+        android:animation="@animator/anim_spin_cw" />
+    <target
+        android:name="star_core"
+        android:animation="@animator/anim_star_pop" />
+</animated-vector>

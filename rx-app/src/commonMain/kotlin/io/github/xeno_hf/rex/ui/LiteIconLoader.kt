@@ -1,0 +1,1 @@
+﻿package io.github.xeno_hf.rex.ui; import androidx.compose.runtime.Composable; import androidx.compose.ui.Modifier; @Composable internal expect fun NativeCalIcon(resName: String, modifier: Modifier = Modifier): Boolean

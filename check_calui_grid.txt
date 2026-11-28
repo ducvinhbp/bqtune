@@ -1,0 +1,55 @@
+﻿=== 1. TUNEPAGE DONG 475-525 ===
+                    }
+                    for (x in 0 until nx) GridCell(ax?.values?.getOrNull(x)?.let(::fmtAxis) ?: "${x + 1}", cw, ch, RxColors.card, RxColors.muted, bold = px?.nearest == x) { onSelect(Sel(0, x, ny - 1, x)) }
+                }
+                for (y in 0 until ny) Row {
+                    if (ay != null || ny > 1) GridCell(ay?.values?.getOrNull(y)?.let(::fmtAxis) ?: "${y + 1}", head, ch, RxColors.card, RxColors.muted, bold = py?.nearest == y) { onSelect(Sel(y, 0, y, nx - 1)) } else if (ax != null || nx > 1) GridCell(def.unit.takeIf { it.isNotBlank() && it != "NA" } ?: "-", head, ch, RxColors.card, RxColors.muted) { onSelect(Sel(y, 0, y, nx - 1)) }
+                    for (x in 0 until nx) {
+                        val f = if (hi > lo) ((phys[y][x] - lo) / (hi - lo)).toFloat() else 0.5f
+                        val mod = tune.isCellModified(def.absId, y, x)
+                        val selected = sel.has(y, x)
+                        DataCell(cellText(def, rows[y][x]), cw, ch, if (selected) RxColors.brand else heat(f), if (selected) Color.White else RxColors.text, bold = mod, outline = (px != null || py != null) && (px == null || px.nearest == x) && (py == null || py.nearest == y), onTap = { onTap(y, x) }, onLongPress = { onLongPress(y, x) }, onLockScroll = { lockScroll = it }, onDragSelect = { dr, dc -> val tr = (y + dr).coerceIn(0, ny - 1); val tc = (x + dc).coerceIn(0, nx - 1); onSelect(Sel(y, x, tr, tc)) })
+                    }
+                }
+            }
+            if (px != null || py != null) Canvas(Modifier.matchParentSize()) {
+                val cwPx = cw.toPx(); val chPx = ch.toPx(); val headPx = if (ay != null || ny > 1 || ax != null || nx > 1) head.toPx() else 0f
+                val top = if (ax != null || nx > 1) chPx else 0f
+                val cx = px?.let { headPx + (it.pos * cwPx).toFloat() }
+                val cy = py?.let { top + (it.pos * chPx).toFloat() }
+                val c = Color(0xFFFF3B30)
+                if (cx != null) drawLine(c, Offset(cx, top), Offset(cx, size.height), strokeWidth = 2.dp.toPx())
+                if (cy != null) drawLine(c, Offset(headPx, cy), Offset(size.width, cy), strokeWidth = 2.dp.toPx())
+                if (cx != null && cy != null) drawCircle(c, radius = 6.dp.toPx(), center = Offset(cx, cy), style = Stroke(2.dp.toPx()))
+            }
+        }
+    }
+}
+
+@Composable
+private fun DataCell(text: String, w: Dp, h: Dp, bg: Color, fg: Color, bold: Boolean, outline: Boolean, onTap: () -> Unit, onLongPress: () -> Unit, onLockScroll: (Boolean) -> Unit = {}, onDragSelect: (Int, Int) -> Unit) {
+    val curTap by rememberUpdatedState(onTap)
+    val curLong by rememberUpdatedState(onLongPress)
+    val curDrag by rememberUpdatedState(onDragSelect)
+    val curLock by rememberUpdatedState(onLockScroll)
+    Box(
+        Modifier.size(w, h).background(bg).border(if (outline) 2.dp else 0.5.dp, if (outline) Color(0xFFFF3B30) else RxColors.line)
+            .pointerInput(w, h) {
+                val cwPx = w.toPx().coerceAtLeast(1f); val chPx = h.toPx().coerceAtLeast(1f)
+                val slop = viewConfiguration.touchSlop * 2f
+                awaitEachGesture {
+                    val down = awaitFirstDown(requireUnconsumed = false)
+                    var moved = false
+                    var firedLong = false
+                    val startMs = rx.session.WallClock.nowMs()
+                    while (true) {
+                        val ev = withTimeoutOrNull(60L) { awaitPointerEvent() }
+                        if (ev == null) {
+                            if (!moved && !firedLong && rx.session.WallClock.nowMs() - startMs >= 650L) {
+                                firedLong = true
+                                curLong()
+                            }
+                            continue
+                        }
+
+=== 2. XB-CALUI WIDGETS & PAGES ===

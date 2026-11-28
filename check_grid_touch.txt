@@ -1,0 +1,547 @@
+﻿=== 1. TUNEPAGE (340-520) ===
+            when {
+                def.mark == "Option" && def.kind == TableKind.D1 -> Column(Modifier.verticalScroll(rememberScrollState())) {
+                    def.optionBits.split('-').forEachIndexed { bit, name ->
+                        if (name.isBlank() || name == "_") return@forEachIndexed
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Checkbox(checked = (raw0 shr bit) and 1L == 1L, enabled = writable, onCheckedChange = { on ->
+                                done(tune.setRaw(def.absId, Cell(0, 0), if (on) raw0 or (1L shl bit) else raw0 and (1L shl bit).inv()), name)
+                            })
+                            Text(name, fontSize = 13.sp)
+                        }
+                    }
+                }
+                def.adjustDisabled && def.kind == TableKind.D1 -> Row(verticalAlignment = Alignment.CenterVertically) {
+                    Switch(checked = raw0 != 0L, enabled = writable, onCheckedChange = { on -> done(tune.setRaw(def.absId, Cell(0, 0), if (on) 1 else 0), title) })
+                    Spacer(Modifier.width(10.dp))
+                    Text(stringResource(if (raw0 != 0L) R.string.tune_on else R.string.tune_off), fontSize = 14.sp)
+                }
+                else -> TuneGrid(tune, def, rev, sel, onSelect = { sel = it }, onLongPress = { r, c -> if (!sel.has(r, c)) sel = Sel(r, c, r, c); dialog = "set" }) { r, c ->
+                    sel = if (range) Sel(sel.r0, sel.c0, r, c) else Sel(r, c, r, c)
+                }
+            }
+        }
+        // 選取資訊與訊息
+        val selText = remember(rev, sel, def.absId) {
+            if (sel.bottom >= rows.size || sel.right >= rows[0].size) "" else {
+                val raw = rows[sel.r1][sel.c1]
+                (if (sel.count > 1) Strings.get(R.string.tune_sel_count, sel.count) + " · " else "") + cellText(def, raw) + " (raw $raw)"
+            }
+        }
+        Text(msg ?: selText, color = if (msg != null) RxColors.text else RxColors.muted, fontSize = 11.5.sp, maxLines = 2)
+
+        // 工具列（照 XTune 油圖頁）
+        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            if (!(def.adjustDisabled && def.kind == TableKind.D1) && def.gain != 0f) {
+                Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(5.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Tool("−", writable) { done(tune.adjust(def.absId, sel.cells(), AdjustOp.Add, -step), "−" + fmtNum(step)) }
+                    StepField(stepKey, fmtNum(step)) { v -> repo.platform.kv.putString(stepKey, v.toString()); tuning.revision.value++ }
+                    Tool("＋", writable) { done(tune.adjust(def.absId, sel.cells(), AdjustOp.Add, step), "＋" + fmtNum(step)) }
+                    Tool("×", writable) { dialog = "mul" }
+                    Tool("＝", writable) { dialog = "set" }
+                    if (def.kind != TableKind.D1) {
+                        Tool(if (isVi) "Làm mượt" else "Smooth", writable) { done(tune.smooth(def.absId, sel.cells()), "SMOOTH") }
+                        Tool(if (isVi) "Tuyến tính" else "Linear", writable) { done(tune.linear(def.absId, sel.cells()), "LINEAR") }
+                        Tool(stringResource(R.string.tune_range), true, on = range) { range = !range }
+                    }
+                }
+            }
+            Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(5.dp), verticalAlignment = Alignment.CenterVertically) {
+                Tool(stringResource(R.string.tune_undo), tune.canUndo && held.isEmpty()) { tune.undo()?.let { id -> tuning.edited(id); msg = Strings.get(R.string.tune_undone) } }
+                Tool(stringResource(R.string.tune_read_all), work.live.writable(def.absId) || def.absId in held) {
+                    scope.launch {
+                        msg = runCatching { tuning.readTable(def.absId) }.fold(
+                            { ch -> Strings.get(if (ch) R.string.tune_read_changed else R.string.tune_read_same) },
+                            { Strings.get(R.string.tune_read_failed, it.message ?: "") })
+                    }
+                }
+                Tool(stringResource(R.string.tune_write_all), writable) { scope.launch { tuning.writeTable(def.absId); msg = Strings.get(R.string.tune_write_sent) } }
+                if (item == null && ids == null) Tool(stringResource(if (showAll) R.string.tune_hide_advanced else R.string.tune_show_advanced), true, on = showAll) {
+                    showAll = !showAll; repo.platform.kv.putBoolean("tuneShowAll", showAll)
+                }
+                if (ids == null) {
+                    Tool(stringResource(R.string.tune_restore), true) { dialog = "restore" }
+                    Tool(stringResource(R.string.tune_stop), true) { dialog = "stop" }
+                }
+            }
+        }
+    }
+
+    if (picking) TunePicker(groups, { selTable = it; picking = false }) { picking = false }
+    when (dialog) {
+        "mul" -> NumberDialog(stringResource(R.string.tune_mul_title), repo.platform.kv.getString("tuneMul", "1.05") ?: "1.05", { v ->
+            repo.platform.kv.putString("tuneMul", fmtNum(v)); done(tune.adjust(def.absId, sel.cells(), AdjustOp.Multiply, v), "×" + fmtNum(v)); dialog = null
+        }) { dialog = null }
+        "set" -> NumberDialog(stringResource(R.string.tune_set_title), if (sel.bottom < rows.size && sel.right < rows[0].size) cellText(def, rows[sel.r1][sel.c1]) else "", { v ->
+            done(tune.adjust(def.absId, sel.cells(), AdjustOp.Set, v), "＝" + fmtNum(v)); dialog = null
+        }) { dialog = null }
+        "restore" -> Confirm(stringResource(R.string.tune_restore), stringResource(R.string.tune_restore_confirm, work.backup?.name ?: "—"), {
+            dialog = null; scope.launch {
+                val r = tuning.restore()
+                msg = when {
+                    r == null -> ""
+                    r.ok -> Strings.get(R.string.tune_restored, r.restored.size)
+                    else -> Strings.get(R.string.tune_restore_failed, r.restored.size, r.failed.size, r.failed.entries.take(3).joinToString { "#${it.key} ${it.value}" })
+                }
+            }
+        }) { dialog = null }
+        "stop" -> Confirm(stringResource(R.string.tune_stop), stringResource(R.string.tune_stop_confirm), { dialog = null; tuning.stop() }) { dialog = null }
+    }
+}
+
+@Composable
+private fun LiveBadge(st: LiveTuning.TableState?, writable: Boolean, modified: Boolean) {
+    val (label, color) = when {
+        st is LiveTuning.TableState.Refused || st is LiveTuning.TableState.Mismatch || st is LiveTuning.TableState.OutOfRange || st is LiveTuning.TableState.Failed -> "✕ ERR" to Color(0xFFE74C3C)
+        st == LiveTuning.TableState.Pending || st == LiveTuning.TableState.Writing -> "● SAVING" to Color(0xFFF1C40F)
+        !writable -> return
+        else -> "✓ SYNC" to Color(0xFF2ECC71)
+    }
+    Box(Modifier.background(color.copy(alpha = 0.16f), RoundedCornerShape(6.dp)).border(0.8.dp, color.copy(alpha = 0.65f), RoundedCornerShape(6.dp)).padding(horizontal = 6.dp, vertical = 2.dp)) {
+        Text(label, color = color, fontSize = 10.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+    }
+}
+
+/** 格子：XTune 那種熱度色、軸、準星。點格子選取；開「範圍」再點就拉出一片。 */
+@Composable
+private fun TuneGrid(tune: Tune, def: TableDef, rev: Int, sel: Sel, onSelect: (Sel) -> Unit, onLongPress: (Int, Int) -> Unit = { _, _ -> }, onTap: (Int, Int) -> Unit) {
+    val repo = LocalRepo.current
+    val rows = tune.rows(def.absId)!!
+    val ax = (tune.axisX(def) as? AxisLookup.Found)?.axis
+    val ay = (tune.axisY(def) as? AxisLookup.Found)?.axis
+    val nx = minOf(tune.effectiveColumns(def), def.storedColumns)
+    val ny = minOf(tune.effectiveRows(def), def.storedRows)
+    val phys = remember(rev, def.absId) { Array(ny) { r -> DoubleArray(nx) { c -> Convert.rawToPhysical(def, rows[r][c]) } } }
+    val lo = phys.minOf { it.min() }; val hi = phys.maxOf { it.max() }
+
+    val live by repo.live.collectAsState()
+    val vars = Scope.vars(def)
+    val px = vars?.first?.let { v -> live?.v(v) }?.let { v -> ax?.let { Scope.locate(v, it.values.copyOf(nx)) } }
+    val py = vars?.second?.let { v -> live?.v(v) }?.let { v -> ay?.let { Scope.locate(v, it.values.copyOf(ny)) } }
+
+    val cw = 50.dp; val ch = 28.dp; val head = 48.dp; var lockScroll by remember { mutableStateOf(false) }
+    Box(Modifier.fillMaxSize().verticalScroll(rememberScrollState(), enabled = !lockScroll).horizontalScroll(rememberScrollState(), enabled = !lockScroll)) {
+        Box {
+            Column {
+                if (ax != null || nx > 1) Row {
+                    val xTag = (ax?.name ?: def.scaleX).substringBefore('_').takeIf { it.isNotBlank() && it != "NA" } ?: ""
+                    val yTag = if (ay != null || ny > 1) ((ay?.name ?: def.scaleY).substringBefore('_').takeIf { it.isNotBlank() && it != "NA" } ?: "") else ""
+                    val cornerLabel = when {
+                        yTag.isNotEmpty() && xTag.isNotEmpty() -> "$yTag/$xTag"
+                        yTag.isNotEmpty() -> yTag
+                        else -> xTag
+                    }
+                    Box(Modifier.size(head, ch).background(RxColors.card).border(0.5.dp, RxColors.line), contentAlignment = Alignment.Center) {
+                        if (cornerLabel.isNotEmpty()) Text(cornerLabel, fontSize = 9.5.sp, color = RxColors.brand, fontWeight = FontWeight.Bold, maxLines = 1)
+                    }
+                    for (x in 0 until nx) GridCell(ax?.values?.getOrNull(x)?.let(::fmtAxis) ?: "${x + 1}", cw, ch, RxColors.card, RxColors.muted, bold = px?.nearest == x) { onSelect(Sel(0, x, ny - 1, x)) }
+                }
+                for (y in 0 until ny) Row {
+                    if (ay != null || ny > 1) GridCell(ay?.values?.getOrNull(y)?.let(::fmtAxis) ?: "${y + 1}", head, ch, RxColors.card, RxColors.muted, bold = py?.nearest == y) { onSelect(Sel(y, 0, y, nx - 1)) } else if (ax != null || nx > 1) GridCell(def.unit.takeIf { it.isNotBlank() && it != "NA" } ?: "-", head, ch, RxColors.card, RxColors.muted) { onSelect(Sel(y, 0, y, nx - 1)) }
+                    for (x in 0 until nx) {
+                        val f = if (hi > lo) ((phys[y][x] - lo) / (hi - lo)).toFloat() else 0.5f
+                        val mod = tune.isCellModified(def.absId, y, x)
+                        val selected = sel.has(y, x)
+                        DataCell(cellText(def, rows[y][x]), cw, ch, if (selected) RxColors.brand else heat(f), if (selected) Color.White else RxColors.text, bold = mod, outline = (px != null || py != null) && (px == null || px.nearest == x) && (py == null || py.nearest == y), onTap = { onTap(y, x) }, onLongPress = { onLongPress(y, x) }, onLockScroll = { lockScroll = it }, onDragSelect = { dr, dc -> val tr = (y + dr).coerceIn(0, ny - 1); val tc = (x + dc).coerceIn(0, nx - 1); onSelect(Sel(y, x, tr, tc)) })
+                    }
+                }
+            }
+            if (px != null || py != null) Canvas(Modifier.matchParentSize()) {
+                val cwPx = cw.toPx(); val chPx = ch.toPx(); val headPx = if (ay != null || ny > 1 || ax != null || nx > 1) head.toPx() else 0f
+                val top = if (ax != null || nx > 1) chPx else 0f
+                val cx = px?.let { headPx + (it.pos * cwPx).toFloat() }
+                val cy = py?.let { top + (it.pos * chPx).toFloat() }
+                val c = Color(0xFFFF3B30)
+                if (cx != null) drawLine(c, Offset(cx, top), Offset(cx, size.height), strokeWidth = 2.dp.toPx())
+                if (cy != null) drawLine(c, Offset(headPx, cy), Offset(size.width, cy), strokeWidth = 2.dp.toPx())
+                if (cx != null && cy != null) drawCircle(c, radius = 6.dp.toPx(), center = Offset(cx, cy), style = Stroke(2.dp.toPx()))
+            }
+        }
+    }
+}
+
+@Composable
+private fun DataCell(text: String, w: Dp, h: Dp, bg: Color, fg: Color, bold: Boolean, outline: Boolean, onTap: () -> Unit, onLongPress: () -> Unit, onLockScroll: (Boolean) -> Unit = {}, onDragSelect: (Int, Int) -> Unit) {
+    val curTap by rememberUpdatedState(onTap)
+    val curLong by rememberUpdatedState(onLongPress)
+    val curDrag by rememberUpdatedState(onDragSelect)
+    val curLock by rememberUpdatedState(onLockScroll)
+    Box(
+        Modifier.size(w, h).background(bg).border(if (outline) 2.dp else 0.5.dp, if (outline) Color(0xFFFF3B30) else RxColors.line)
+            .pointerInput(w, h) {
+                val cwPx = w.toPx().coerceAtLeast(1f); val chPx = h.toPx().coerceAtLeast(1f)
+                val slop = viewConfiguration.touchSlop * 2f
+                awaitEachGesture {
+                    val down = awaitFirstDown(requireUnconsumed = false)
+                    var moved = false
+                    var firedLong = false
+                    val startMs = rx.session.WallClock.nowMs()
+                    while (true) {
+                        val ev = withTimeoutOrNull(60L) { awaitPointerEvent() }
+                        if (ev == null) {
+
+=== 2. XB-CALUI WIDGETS (GRID) ===
+package xb.calui
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import xb.link.LiveTuning
+import xb.tune.EditResult
+
+/** 頁面共用的狀態：最後一則訊息（寫入被拒、讀寫結果）。 */
+class PageMsg { var text by mutableStateOf<String?>(null) }
+
+@Composable
+fun t(host: CalHost, key: String): String = CalText.get(key, host.lang)
+
+/**
+ * 功能專頁的外框（XTune寫入／讀取鈕）：
+ * 返回、標題、全讀、全寫、監控列、訊息列；[tables] 是這頁的表（全讀／全寫的對象，也用來顯示寫入狀態）。
+ */
+@Composable
+fun CalFrame(
+    host: CalHost,
+    title: String,
+    tables: List<Int>,
+    monitor: List<Int>,
+    onBack: () -> Unit,
+    msg: PageMsg = remember { PageMsg() },
+    scroll: Boolean = true,
+    /** 頁面除了監控列另外要用的即時變數。 */
+    watch: List<Int> = emptyList(),
+    header: @Composable ColumnScope.() -> Unit = {},
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    val c = LocalCalColors.current
+    val scope = rememberCoroutineScope()
+    var busy by remember { mutableStateOf(false) }
+    val present = tables.filter { host.has(it) }
+    val vars = (monitor + watch).distinct()
+    androidx.compose.runtime.DisposableEffect(vars) { host.watch(vars); onDispose { host.watch(emptyList()) } }
+    Column(Modifier.fillMaxSize().padding(horizontal = 10.dp, vertical = 4.dp)) {
+        if (title.isNotEmpty()) Row(verticalAlignment = Alignment.CenterVertically) {
+            TextButton(onClick = onBack, modifier = Modifier.testTag("calBack")) { Text("‹", fontSize = 22.sp, color = c.brand) }
+            Text(title, fontWeight = FontWeight.SemiBold, fontSize = 16.sp, color = c.text, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+            if (host.online && present.isNotEmpty()) {
+                Pill(t(host, "cal_readall"), !busy, Modifier.testTag("calReadAll")) {
+                    busy = true
+                    scope.launch { msg.text = host.readTables(present) ?: CalText.format("cal_read_done", host.lang, present.size); busy = false }
+                }
+                Spacer(Modifier.width(6.dp))
+                Pill(t(host, "cal_writeall"), !busy, Modifier.testTag("calWriteAll")) {
+                    busy = true
+                    scope.launch { msg.text = host.writeTables(present.filter { host.writable(it) }) ?: CalText.get("cal_write_done", host.lang); busy = false }
+                }
+            }
+        }
+        if (!host.online) Text(t(host, "cal_offline"), color = c.muted, fontSize = 11.sp, modifier = Modifier.padding(start = 12.dp))
+        if (monitor.isNotEmpty() && host.online) MonitorStrip(host, monitor)
+        header()
+        val body = Modifier.weight(1f).fillMaxWidth()
+        Column(if (scroll) body.verticalScroll(rememberScrollState()) else body, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Spacer(Modifier.height(2.dp))
+            content()
+            Spacer(Modifier.height(8.dp))
+        }
+        msg.text?.let { Text(it, color = c.muted, fontSize = 11.5.sp, maxLines = 3, modifier = Modifier.padding(vertical = 4.dp)) }
+    }
+}
+
+/** XTune 頁頂的 4 格即時值。 */
+val GlobalMonitorVars = androidx.compose.runtime.mutableStateListOf(26, 34, 33, 20, 55, 130)
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
+@Composable
+fun MonitorStrip(host: CalHost, vars: List<Int>, onChangeVar: ((Int, Int) -> Unit)? = null) {
+    val c = LocalCalColors.current
+    var tick by remember { mutableStateOf(0) }
+    var pickIdx by remember { mutableStateOf<Int?>(null) }
+    LaunchedEffect(Unit) { while (true) { delay(200); tick++ } }
+    Row(Modifier.fillMaxWidth().padding(vertical = 3.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+        vars.forEachIndexed { idx, v ->
+            val value = remember(tick, v) { host.live(v) }
+            Column(Modifier.weight(1f).background(c.card, RoundedCornerShape(8.dp)).combinedClickable(onClick = {}, onLongClick = { if (onChangeVar != null) pickIdx = idx }).padding(horizontal = 4.dp, vertical = 4.dp)) {
+                Text(host.varLabel(v), color = c.muted, fontSize = 9.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(value?.let { num(it, 1) } ?: "—", color = c.text, fontSize = 14.5.sp, fontFamily = c.digits, maxLines = 1)
+            }
+        }
+    }
+    pickIdx?.let { idx -> host.PickChannel(vars.getOrElse(idx) { 26 }, onPick = { ch -> onChangeVar?.invoke(idx, ch); pickIdx = null }, onDismiss = { pickIdx = null }) }
+}
+
+@Composable
+fun Pill(label: String, enabled: Boolean = true, modifier: Modifier = Modifier, on: Boolean = false, color: Color? = null, onClick: () -> Unit) {
+    val c = LocalCalColors.current
+    val shape = RoundedCornerShape(16.dp)
+    val bg = when { on -> color ?: c.brand; else -> c.card }
+    Box(
+        modifier.heightIn(min = 34.dp).background(bg, shape).border(1.dp, if (on) bg else c.line, shape)
+            .clickable(enabled = enabled, onClick = onClick).padding(horizontal = 12.dp, vertical = 7.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(label, fontSize = 13.sp, color = when { !enabled -> c.muted; on -> c.onBrand; else -> c.text }, maxLines = 1, textAlign = TextAlign.Center)
+    }
+}
+
+/** 一張卡片（XTune 頁裡的一個區塊）。 */
+@Composable
+fun Card(modifier: Modifier = Modifier, title: String? = null, content: @Composable ColumnScope.() -> Unit) {
+    val c = LocalCalColors.current
+    val shape = RoundedCornerShape(10.dp)
+    Column(modifier.fillMaxWidth().background(c.card, shape).border(1.dp, c.line, shape).padding(10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        if (title != null) Text(title, color = c.brand, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+        content()
+    }
+}
+
+/** 表的寫入狀態小字（停手後送出／寫入中／被拒…）。 */
+@Composable
+fun TableState(host: CalHost, id: Int) {
+    val c = LocalCalColors.current
+    if (!host.online) return
+    val (text, color) = when (val s = host.status(id)) {
+        null, LiveTuning.TableState.Synced -> return
+        LiveTuning.TableState.Pending -> t(host, "cal_pending") to c.warn
+        LiveTuning.TableState.Writing -> t(host, "cal_writing") to c.warn
+        is LiveTuning.TableState.Refused -> CalText.format("cal_refused", host.lang, s.reason) to c.danger
+        is LiveTuning.TableState.Mismatch -> CalText.format("cal_mismatch", host.lang, s.cells) to c.danger
+        is LiveTuning.TableState.OutOfRange -> CalText.format("cal_outofrange", host.lang, s.cells) to c.danger
+        is LiveTuning.TableState.Failed -> CalText.format("cal_failed", host.lang, s.reason) to c.danger
+    }
+    Text(text, color = color, fontSize = 11.sp, maxLines = 2)
+}
+
+fun report(host: CalHost, msg: PageMsg, r: EditResult) {
+    if (r is EditResult.Refused) msg.text = CalText.format("cal_edit_refused", host.lang, r.reason)
+}
+
+/** 一列：左標籤、右內容。 */
+@Composable
+fun LabeledRow(label: String, sub: String? = null, content: @Composable RowScope.() -> Unit) {
+    val c = LocalCalColors.current
+    Row(Modifier.fillMaxWidth().heightIn(min = 40.dp), verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f).padding(end = 8.dp)) {
+            Text(label, color = c.text, fontSize = 14.sp)
+            if (sub != null) Text(sub, color = c.muted, fontSize = 11.sp)
+        }
+        content()
+    }
+}
+
+/** 開關列（XTune 的 ON／OFF 列）。[onText]／[offText] 給像「燃油／點火」這種二選一。 */
+@Composable
+fun SwitchRow(host: CalHost, label: String, on: Boolean, enabled: Boolean, onText: String? = null, offText: String? = null, tag: String? = null, onChange: (Boolean) -> Unit) {
+    val c = LocalCalColors.current
+    LabeledRow(label) {
+        if (onText != null && offText != null) {
+            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                Pill(offText, enabled, on = !on, modifier = tag?.let { Modifier.testTag("$it.off") } ?: Modifier) { if (on) onChange(false) }
+                Pill(onText, enabled, on = on, modifier = tag?.let { Modifier.testTag("$it.on") } ?: Modifier) { if (!on) onChange(true) }
+            }
+        } else {
+            Text(t(host, if (on) "cal_on" else "cal_off"), color = if (on) c.brand else c.muted, fontSize = 13.sp, modifier = Modifier.padding(end = 6.dp))
+            Switch(
+                checked = on, enabled = enabled, onCheckedChange = onChange,
+                modifier = tag?.let { Modifier.testTag(it) } ?: Modifier,
+                colors = SwitchDefaults.colors(checkedTrackColor = c.brand, checkedThumbColor = c.onBrand),
+            )
+        }
+    }
+}
+
+/** 多選一（XTune 的循環按鈕或幾顆彩色鈕）。 */
+@Composable
+fun ChoiceRow(label: String, options: List<Pair<Long, String>>, current: Long, enabled: Boolean, tag: String? = null, sub: String? = null, onPick: (Long) -> Unit) {
+    Column(Modifier.fillMaxWidth()) {
+        LabeledRow(label, sub) {}
+        FlowRowSimple {
+            for ((v, name) in options) Pill(name, enabled, on = v == current, modifier = tag?.let { Modifier.testTag("$it.$v") } ?: Modifier) { if (v != current) onPick(v) }
+        }
+    }
+}
+
+/** 簡單的換行排列（不用 ExperimentalLayoutApi，XB 與 ReX 的 Compose 版本不同）。 */
+@Composable
+fun FlowRowSimple(content: @Composable () -> Unit) {
+    androidx.compose.ui.layout.Layout(content, Modifier.fillMaxWidth()) { measurables, constraints ->
+        val gap = 6.dp.roundToPx()
+        val ps = measurables.map { it.measure(constraints.copy(minWidth = 0)) }
+        var x = 0; var y = 0; var lineH = 0
+        val pos = ps.map { p ->
+            if (x > 0 && x + p.width > constraints.maxWidth) { x = 0; y += lineH + gap; lineH = 0 }
+            val at = x to y
+            x += p.width + gap; lineH = maxOf(lineH, p.height)
+            at
+        }
+        layout(constraints.maxWidth, y + lineH) { ps.forEachIndexed { i, p -> p.place(pos[i].first, pos[i].second) } }
+    }
+}
+
+/**
+ * XTune：標籤、−、數值（點了可直接打）、＋、可拖的長條。改了就寫進調校檔，由宿主停手後送。
+ * [step]：加減一次的量（顯示值）；[lo]／[hi]：比定義檔更窄的範圍（例如快排兩個門檻互鎖）；[text]：特殊顯示（列舉表）。
+ */
+@Composable
+fun AdjustRow(
+    host: CalHost,
+    d: D1,
+    label: String = host.tableTitle(d.id),
+    step: Double? = null,
+    lo: Double? = null,
+    hi: Double? = null,
+    unit: String? = null,
+    text: ((Double) -> String)? = null,
+    bar: Boolean = true,
+    msg: PageMsg? = null,
+    tag: String? = null,
+) {
+    val c = LocalCalColors.current
+    if (!d.present) { MissingRow(host, label, d.id); return }
+    val def = d.def!!
+    val min = maxOf(minOf(def.min, def.max), lo ?: Double.NEGATIVE_INFINITY)
+    val max = minOf(maxOf(def.min, def.max), hi ?: Double.POSITIVE_INFINITY)
+    // 步進＝表的 step，轉速限制類（absid 20、136）固定 50；至少一個 raw 單位，免得按了沒變
+    val res = kotlin.math.abs(xb.tune.Convert.rawToPhysical(def, 1) - xb.tune.Convert.rawToPhysical(def, 0))
+    val st = maxOf(step ?: if (d.id == 20 || d.id == 136) 50.0 else def.slew.takeIf { it > 0 } ?: 1.0, res)
+    val digits = def.decimals.coerceIn(0, 4)
+    val en = d.writable || !host.online
+    var typing by remember { mutableStateOf(false) }
+    val v = d.value
+    fun set(x: Double) { val r = d.set(x.coerceIn(min, max)); msg?.let { report(host, it, r) } }
+    Column(Modifier.fillMaxWidth()) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(label, color = c.text, fontSize = 14.sp, modifier = Modifier.weight(1f), maxLines = 2)
+            val u = unit ?: def.unit.takeIf { it.isNotBlank() && it != "NA" && it != "_" }
+            if (u != null) Text(u, color = c.muted, fontSize = 11.sp)
+        }
+        val isLight = c.bg.red > 0.7f && c.bg.green > 0.7f && c.bg.blue > 0.7f; val btnHi = if (isLight) Color(0xFF0A66B2) else c.brand; val btnLo = if (isLight) Color(0xFF063970) else c.brand.copy(alpha = 0.35f); val trackOff = if (isLight) Color(0xFFCBD5E1) else Color(0xFF334155); Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp)) { Box(Modifier.size(64.dp, 104.dp).clip(RoundedCornerShape(10.dp)).background(Brush.horizontalGradient(listOf(btnHi, btnLo))).border(1.4.dp, btnHi, RoundedCornerShape(10.dp)).clickable(enabled = en && v > min) { set(v - st) }, contentAlignment = Alignment.Center) { Text("<", fontSize = 38.sp, color = Color.White) }; Box(Modifier.weight(1f).clickable(enabled = en) { typing = true }.padding(vertical = 8.dp), contentAlignment = Alignment.Center) { Text(text?.invoke(v) ?: num(v, digits), fontFamily = c.digits, fontSize = 36.sp, fontWeight = FontWeight.ExtraBold, color = btnHi, modifier = tag?.let { Modifier.testTag("$it.value") } ?: Modifier) }; Box(Modifier.size(64.dp, 104.dp).clip(RoundedCornerShape(10.dp)).background(Brush.horizontalGradient(listOf(btnLo, btnHi))).border(1.4.dp, btnHi, RoundedCornerShape(10.dp)).clickable(enabled = en && v < max) { set(v + st) }, contentAlignment = Alignment.Center) { Text(">", fontSize = 38.sp, color = Color.White) } }; if (bar && max > min && max - min < 1e7) { Slider(value = v.coerceIn(min, max).toFloat(), enabled = en, onValueChange = { x -> set(Math2.snap(x.toDouble(), min, st)) }, valueRange = min.toFloat()..max.toFloat(), colors = SliderDefaults.colors(thumbColor = btnHi, activeTrackColor = btnHi, inactiveTrackColor = trackOff), modifier = Modifier.fillMaxWidth().height(36.dp)) }
+        Row {
+            Text(CalText.format("cal_range", host.lang, text?.invoke(min) ?: num(min, digits), text?.invoke(max) ?: num(max, digits)), color = c.muted, fontSize = 10.5.sp, modifier = Modifier.weight(1f))
+            TableState(host, d.id)
+        }
+    }
+    if (typing) NumberDialog(host, label, num(v, digits), { x -> set(x); typing = false }) { typing = false }
+}
+
+object Math2 {
+    /** 拖條：照步進對齊（從下限算起）。 */
+    fun snap(x: Double, min: Double, step: Double): Double = if (step <= 0) x else min + kotlin.math.round((x - min) / step) * step
+}
+
+@Composable
+fun MissingRow(host: CalHost, label: String, id: Int) {
+    val c = LocalCalColors.current
+    LabeledRow(label) { Text(CalText.format("cal_missing", host.lang, id), color = c.muted, fontSize = 11.sp) }
+}
+
+@Composable
+fun NumberDialog(host: CalHost, title: String, initial: String, onOk: (Double) -> Unit, onClose: () -> Unit) {
+    var s by remember { mutableStateOf(initial) }
+    AlertDialog(
+        onDismissRequest = onClose,
+        title = { Text(title) },
+        text = { OutlinedTextField(s, { s = it }, singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), modifier = Modifier.testTag("calNumber")) },
+        confirmButton = { TextButton(onClick = { s.trim().toDoubleOrNull()?.let(onOk) }, modifier = Modifier.testTag("calNumberOk")) { Text(t(host, "cal_ok")) } },
+        dismissButton = { TextButton(onClick = onClose) { Text(t(host, "cal_cancel")) } },
+    )
+}
+
+/** 會讓 ECU 做事的按鈕（命令、學習）：先確認。 */
+@Composable
+fun ConfirmDialog(host: CalHost, title: String, text: String, onGo: () -> Unit, onClose: () -> Unit) {
+    AlertDialog(
+        onDismissRequest = onClose,
+        title = { Text(title) },
+        text = { Text(text) },
+        confirmButton = { TextButton(onClick = { onGo(); onClose() }, modifier = Modifier.testTag("calConfirmGo")) { Text(t(host, "cal_ok")) } },
+        dismissButton = { TextButton(onClick = onClose) { Text(t(host, "cal_cancel")) } },
+    )
+}
+
+/** 分頁列（XTune 的 ◀ 名稱 ▶）。 */
+@Composable
+fun TabBar(names: List<String>, index: Int, onPick: (Int) -> Unit) {
+    val c = LocalCalColors.current
+    Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+        TextButton(onClick = { onPick(index - 1) }, enabled = index > 0, modifier = Modifier.testTag("calTabPrev")) { Text("◀", color = if (index > 0) c.brand else c.line) }
+        Text(names.getOrElse(index) { "" }, color = c.danger, fontWeight = FontWeight.SemiBold, fontSize = 14.sp, textAlign = TextAlign.Center, modifier = Modifier.weight(1f))
+        TextButton(onClick = { onPick(index + 1) }, enabled = index < names.size - 1, modifier = Modifier.testTag("calTabNext")) { Text("▶", color = if (index < names.size - 1) c.brand else c.line) }
+    }
+    if (names.size > 1) Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center) {
+        names.indices.forEach { i -> Box(Modifier.padding(2.dp).size(6.dp).background(if (i == index) c.brand else c.line, RoundedCornerShape(3.dp)).clickable { onPick(i) }) }
+    }
+}
+
+/** 說明文字（灰色）。 */
+@Composable
+fun Note(text: String) {
+    val c = LocalCalColors.current
+    Text(text, color = c.muted, fontSize = 11.5.sp)
+}
+
+/** 警告文字（黃色框）。 */
+@Composable
+fun Warn(text: String) {
+    val c = LocalCalColors.current
+    Text(text, color = c.warn, fontSize = 12.sp, modifier = Modifier.fillMaxWidth().border(1.dp, c.warn, RoundedCornerShape(8.dp)).padding(8.dp))
+}
+
+
+
+
+
+
+
+
+
+
+

@@ -1,0 +1,417 @@
+﻿                (if (sel.count > 1) Strings.get(R.string.tune_sel_count, sel.count) + " · " else "") + cellText(def, raw) + " (raw $raw)"
+            }
+        }
+        Text(msg ?: selText, color = if (msg != null) RxColors.text else RxColors.muted, fontSize = 11.5.sp, maxLines = 2)
+
+        // 工具列（照 XTune 油圖頁）
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            if (!(def.adjustDisabled && def.kind == TableKind.D1) && def.gain != 0f) {
+                // 步進：直接打數字（每張表各自記住，同 XTune），－／＋ 加減這麼多
+                Tool("−", writable) { done(tune.adjust(def.absId, sel.cells(), AdjustOp.Add, -step), "−" + fmtNum(step)) }
+                StepField(stepKey, fmtNum(step)) { v -> repo.platform.kv.putString(stepKey, v.toString()); tuning.revision.value++ }
+                Tool("＋", writable) { done(tune.adjust(def.absId, sel.cells(), AdjustOp.Add, step), "＋" + fmtNum(step)) }
+                Tool("×", writable) { dialog = "mul" }
+                Tool("＝", writable) { dialog = "set" }
+                if (def.kind != TableKind.D1) {
+                    Tool(if (Strings.lang == Strings.Lang.VI) "Làm mượt" else "SMOOTH", writable) { done(tune.smooth(def.absId, sel.cells()), "SMOOTH") }
+                    Tool(if (Strings.lang == Strings.Lang.VI) "Tuyến tính" else "LINEAR", writable) { done(tune.linear(def.absId, sel.cells()), "LINEAR") }
+                    Tool(stringResource(R.string.tune_range), true, on = range) { range = !range }
+                }
+            }
+            Tool(stringResource(R.string.tune_undo), tune.canUndo && held.isEmpty()) { tune.undo()?.let { id -> tuning.edited(id); msg = Strings.get(R.string.tune_undone) } }
+            Tool(stringResource(R.string.tune_read_all), writable || def.absId in held) {
+                scope.launch {
+                    msg = runCatching { tuning.readTable(def.absId) }.fold(
+                        { ch -> Strings.get(if (ch) R.string.tune_read_changed else R.string.tune_read_same) },
+                        { Strings.get(R.string.tune_read_failed, it.message ?: "") })
+                }
+            }
+            Tool(stringResource(R.string.tune_write_all), writable) { scope.launch { tuning.writeTable(def.absId); msg = Strings.get(R.string.tune_write_sent) } }
+            if (item == null && ids == null) Tool(stringResource(if (showAll) R.string.tune_hide_advanced else R.string.tune_show_advanced), true) {
+                showAll = !showAll; repo.platform.kv.putBoolean("tuneShowAll", showAll)
+            }
+            // 嵌在功能專頁裡的表格只管這幾張表；還原整份、結束調校留在「全部表」
+            if (ids == null) {
+                Tool(stringResource(R.string.tune_restore), true) { dialog = "restore" }
+                Tool(stringResource(R.string.tune_stop), true) { dialog = "stop" }
+            }
+        }
+    }
+
+    if (picking) TunePicker(groups, { selTable = it; picking = false }) { picking = false }
+    when (dialog) {
+        "mul" -> NumberDialog(stringResource(R.string.tune_mul_title), repo.platform.kv.getString("tuneMul", "1.05") ?: "1.05", { v ->
+            repo.platform.kv.putString("tuneMul", fmtNum(v)); done(tune.adjust(def.absId, sel.cells(), AdjustOp.Multiply, v), "×" + fmtNum(v)); dialog = null
+        }) { dialog = null }
+        "set" -> NumberDialog(stringResource(R.string.tune_set_title), if (sel.bottom < rows.size && sel.right < rows[0].size) cellText(def, rows[sel.r1][sel.c1]) else "", { v ->
+            done(tune.adjust(def.absId, sel.cells(), AdjustOp.Set, v), "＝" + fmtNum(v)); dialog = null
+        }) { dialog = null }
+        "restore" -> Confirm(stringResource(R.string.tune_restore), stringResource(R.string.tune_restore_confirm, work.backup?.name ?: "—"), {
+            dialog = null; scope.launch {
+                val r = tuning.restore()
+                msg = when {
+                    r == null -> ""
+                    r.ok -> Strings.get(R.string.tune_restored, r.restored.size)
+                    else -> Strings.get(R.string.tune_restore_failed, r.restored.size, r.failed.size, r.failed.entries.take(3).joinToString { "#${it.key} ${it.value}" })
+                }
+            }
+        }) { dialog = null }
+        "stop" -> Confirm(stringResource(R.string.tune_stop), stringResource(R.string.tune_stop_confirm), { dialog = null; tuning.stop() }) { dialog = null }
+    }
+}
+
+@Composable
+private fun LiveBadge(st: LiveTuning.TableState?, writable: Boolean, modified: Boolean) {
+    val (icon, color) = when {
+        !writable && st !is LiveTuning.TableState.Refused -> "✕" to RxColors.muted
+        !modified && st !is LiveTuning.TableState.Refused -> "✓" to Color(0xFF2ECC71)
+        st == null || st == LiveTuning.TableState.Synced -> "✓" to Color(0xFF2ECC71)
+        st == LiveTuning.TableState.Pending || st == LiveTuning.TableState.Writing -> "●" to Color(0xFFF1C40F)
+        st is LiveTuning.TableState.Refused || st is LiveTuning.TableState.Mismatch || st is LiveTuning.TableState.OutOfRange || st is LiveTuning.TableState.Failed -> "✕" to Color(0xFFE74C3C)
+        else -> "" to RxColors.muted
+    }
+    if (icon.isNotEmpty()) Text(icon, color = color, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+}
+
+/** 格子：XTune 那種熱度色、軸、準星。點格子選取；開「範圍」再點就拉出一片。 */
+@Composable
+private fun TuneGrid(tune: Tune, def: TableDef, rev: Int, sel: Sel, onSelect: (Sel) -> Unit, onLongPress: (Int, Int) -> Unit = { _, _ -> }, onTap: (Int, Int) -> Unit) {
+    val repo = LocalRepo.current
+    val rows = tune.rows(def.absId)!!
+    val ax = (tune.axisX(def) as? AxisLookup.Found)?.axis
+    val ay = (tune.axisY(def) as? AxisLookup.Found)?.axis
+    val nx = minOf(tune.effectiveColumns(def), def.storedColumns)
+    val ny = minOf(tune.effectiveRows(def), def.storedRows)
+    val phys = remember(rev, def.absId) { Array(ny) { r -> DoubleArray(nx) { c -> Convert.rawToPhysical(def, rows[r][c]) } } }
+    val lo = phys.minOf { it.min() }; val hi = phys.maxOf { it.max() }
+
+    val live by repo.live.collectAsState()
+    val vars = Scope.vars(def)
+    val px = vars?.first?.let { v -> live?.v(v) }?.let { v -> ax?.let { Scope.locate(v, it.values.copyOf(nx)) } }
+    val py = vars?.second?.let { v -> live?.v(v) }?.let { v -> ay?.let { Scope.locate(v, it.values.copyOf(ny)) } }
+
+    val cw = 50.dp; val ch = 28.dp; val head = 48.dp; var lockScroll by remember { mutableStateOf(false) }
+    Box(Modifier.fillMaxSize().verticalScroll(rememberScrollState(), enabled = !lockScroll).horizontalScroll(rememberScrollState(), enabled = !lockScroll)) {
+        Box {
+            Column {
+                if (ax != null || nx > 1) Row {
+                    val xTag = (ax?.name ?: def.scaleX).substringBefore('_').takeIf { it.isNotBlank() && it != "NA" } ?: ""
+                    val yTag = if (ay != null || ny > 1) ((ay?.name ?: def.scaleY).substringBefore('_').takeIf { it.isNotBlank() && it != "NA" } ?: "") else ""
+                    val cornerLabel = when {
+                        yTag.isNotEmpty() && xTag.isNotEmpty() -> "$yTag/$xTag"
+                        yTag.isNotEmpty() -> yTag
+                        else -> xTag
+                    }
+                    Box(Modifier.size(head, ch).background(RxColors.card).border(0.5.dp, RxColors.line), contentAlignment = Alignment.Center) {
+                        if (cornerLabel.isNotEmpty()) Text(cornerLabel, fontSize = 9.5.sp, color = RxColors.brand, fontWeight = FontWeight.Bold, maxLines = 1)
+                    }
+                    for (x in 0 until nx) GridCell(ax?.values?.getOrNull(x)?.let(::fmtAxis) ?: "${x + 1}", cw, ch, RxColors.card, RxColors.muted, bold = px?.nearest == x) { onSelect(Sel(0, x, ny - 1, x)) }
+                }
+                for (y in 0 until ny) Row {
+                    if (ay != null || ny > 1) GridCell(ay?.values?.getOrNull(y)?.let(::fmtAxis) ?: "${y + 1}", head, ch, RxColors.card, RxColors.muted, bold = py?.nearest == y) { onSelect(Sel(y, 0, y, nx - 1)) } else if (ax != null || nx > 1) GridCell(def.unit.takeIf { it.isNotBlank() && it != "NA" } ?: "-", head, ch, RxColors.card, RxColors.muted) { onSelect(Sel(y, 0, y, nx - 1)) }
+                    for (x in 0 until nx) {
+                        val f = if (hi > lo) ((phys[y][x] - lo) / (hi - lo)).toFloat() else 0.5f
+                        val mod = tune.isCellModified(def.absId, y, x)
+                        val selected = sel.has(y, x)
+                        DataCell(cellText(def, rows[y][x]), cw, ch, if (selected) RxColors.brand else heat(f), if (selected) Color.White else RxColors.text, bold = mod, outline = (px != null || py != null) && (px == null || px.nearest == x) && (py == null || py.nearest == y), onTap = { onTap(y, x) }, onLongPress = { onLongPress(y, x) }, onLockScroll = { lockScroll = it }, onDragSelect = { dr, dc -> val tr = (y + dr).coerceIn(0, ny - 1); val tc = (x + dc).coerceIn(0, nx - 1); onSelect(Sel(y, x, tr, tc)) })
+                    }
+                }
+            }
+            if (px != null || py != null) Canvas(Modifier.matchParentSize()) {
+                val cwPx = cw.toPx(); val chPx = ch.toPx(); val headPx = if (ay != null || ny > 1 || ax != null || nx > 1) head.toPx() else 0f
+                val top = if (ax != null || nx > 1) chPx else 0f
+                val cx = px?.let { headPx + (it.pos * cwPx).toFloat() }
+                val cy = py?.let { top + (it.pos * chPx).toFloat() }
+                val c = Color(0xFFFF3B30)
+                if (cx != null) drawLine(c, Offset(cx, top), Offset(cx, size.height), strokeWidth = 2.dp.toPx())
+                if (cy != null) drawLine(c, Offset(headPx, cy), Offset(size.width, cy), strokeWidth = 2.dp.toPx())
+                if (cx != null && cy != null) drawCircle(c, radius = 6.dp.toPx(), center = Offset(cx, cy), style = Stroke(2.dp.toPx()))
+            }
+        }
+    }
+}
+
+@Composable
+private fun DataCell(text: String, w: Dp, h: Dp, bg: Color, fg: Color, bold: Boolean, outline: Boolean, onTap: () -> Unit, onLongPress: () -> Unit, onLockScroll: (Boolean) -> Unit = {}, onDragSelect: (Int, Int) -> Unit) {
+    val curTap by rememberUpdatedState(onTap)
+    val curLong by rememberUpdatedState(onLongPress)
+    val curDrag by rememberUpdatedState(onDragSelect)
+    val curLock by rememberUpdatedState(onLockScroll)
+    Box(
+        Modifier.size(w, h).background(bg).border(if (outline) 2.dp else 0.5.dp, if (outline) Color(0xFFFF3B30) else RxColors.line)
+            .pointerInput(w, h) {
+                val cwPx = w.toPx().coerceAtLeast(1f); val chPx = h.toPx().coerceAtLeast(1f)
+                val slop = viewConfiguration.touchSlop * 2f
+                awaitEachGesture {
+                    val down = awaitFirstDown(requireUnconsumed = false)
+                    var moved = false
+                    var firedLong = false
+                    val startMs = rx.session.WallClock.nowMs()
+                    while (true) {
+                        val ev = withTimeoutOrNull(60L) { awaitPointerEvent() }
+                        if (ev == null) {
+                            if (!moved && !firedLong && rx.session.WallClock.nowMs() - startMs >= 650L) {
+                                firedLong = true
+                                curLong()
+                            }
+                            continue
+                        }
+                        val c = ev.changes.firstOrNull { it.id == down.id } ?: break
+                        if (!c.pressed) {
+                            if (!moved && !firedLong) curTap()
+                            curLock(false)
+                            break
+                        }
+                        val dx = c.position.x - down.position.x
+                        val dy = c.position.y - down.position.y
+                        if (!moved && kotlin.math.hypot(dx, dy) > slop) {
+                            moved = true
+                            if (firedLong || rx.session.WallClock.nowMs() - startMs >= 250L) {
+                                curLock(true)
+                            }
+                        }
+                        if (moved && (firedLong || rx.session.WallClock.nowMs() - startMs >= 250L)) {
+                            c.consume()
+                            curDrag(kotlin.math.round(dy / chPx).toInt(), kotlin.math.round(dx / cwPx).toInt())
+                        }
+                    }
+                }
+            },
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(text, fontSize = 11.sp, fontFamily = Digits, color = fg, fontWeight = if (bold) FontWeight.Bold else FontWeight.Normal, maxLines = 1)
+    }
+}
+
+@Composable
+private fun GridCell(text: String, w: Dp, h: Dp, bg: Color, fg: Color, bold: Boolean = false, outline: Boolean = false, onClick: () -> Unit) {
+    Box(
+        Modifier.size(w, h).background(bg).border(if (outline) 2.dp else 0.5.dp, if (outline) Color(0xFFFF3B30) else RxColors.line).clickable(onClick = onClick),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(text, fontSize = 11.sp, fontFamily = Digits, color = fg, fontWeight = if (bold) FontWeight.Bold else FontWeight.Normal, maxLines = 1)
+    }
+}
+
+@Composable
+private fun Tool(label: String, enabled: Boolean, on: Boolean = false, onClick: () -> Unit) {
+    val shape = RoundedCornerShape(8.dp)
+    Box(
+        Modifier.background(if (on) RxColors.brand else RxColors.card, shape).border(1.dp, RxColors.line, shape)
+            .clickable(enabled = enabled, onClick = onClick).padding(horizontal = 12.dp, vertical = 8.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(label, fontSize = 13.sp, fontFamily = Digits, color = if (!enabled) RxColors.muted else if (on) Color.White else RxColors.text, maxLines = 1)
+    }
+}
+
+/** 步進欄：可以直接打數字；正數才記下來。 */
+@Composable
+private fun StepField(key: String, value: String, onValue: (Double) -> Unit) {
+    // 換表才重設文字；打字中（例如「1.」）不被格式化後的值蓋掉
+    var text by remember(key) { mutableStateOf(value) }
+    val shape = RoundedCornerShape(8.dp)
+    Row(
+        Modifier.background(RxColors.card, shape).border(1.dp, RxColors.brand, shape).padding(horizontal = 10.dp, vertical = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(stringResource(R.string.tune_step), color = RxColors.muted, fontSize = 11.sp)
+        Spacer(Modifier.width(6.dp))
+        androidx.compose.foundation.text.BasicTextField(
+            value = text,
+            onValueChange = { t -> text = t.filter { it.isDigit() || it == '.' }.take(8); text.toDoubleOrNull()?.takeIf { it > 0 }?.let(onValue) },
+            singleLine = true,
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+            textStyle = androidx.compose.ui.text.TextStyle(color = RxColors.text, fontSize = 14.sp, fontFamily = Digits),
+            cursorBrush = androidx.compose.ui.graphics.SolidColor(RxColors.brand),
+            modifier = Modifier.width(56.dp),
+        )
+    }
+}
+
+@Composable
+private fun NumberDialog(title: String, initial: String, onOk: (Double) -> Unit, onClose: () -> Unit) {
+    var text by remember { mutableStateOf(initial) }
+    val v = text.trim().toDoubleOrNull()
+    AlertDialog(
+        onDismissRequest = onClose,
+        title = { Text(title) },
+        text = { OutlinedTextField(text, { text = it.filter { ch -> ch.isDigit() || ch == '.' || ch == '-' }.take(14) }, singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal)) },
+        confirmButton = { TextButton(enabled = v != null && v.isFinite(), onClick = { onOk(v!!) }) { Text(stringResource(R.string.tune_ok)) } },
+        dismissButton = { TextButton(onClick = onClose) { Text(stringResource(R.string.map_close)) } },
+    )
+}
+
+@Composable
+private fun Confirm(title: String, text: String, onGo: () -> Unit, onClose: () -> Unit) {
+    AlertDialog(
+        onDismissRequest = onClose,
+        title = { Text(title) },
+        text = { Text(text, fontSize = 13.sp, lineHeight = 19.sp) },
+        confirmButton = { TextButton(onClick = onGo) { Text(stringResource(R.string.tune_ok)) } },
+        dismissButton = { TextButton(onClick = onClose) { Text(stringResource(R.string.map_close)) } },
+    )
+}
+
+@Composable
+private fun TunePicker(groups: List<xb.tune.GroupEntry>, onPick: (Int) -> Unit, onClose: () -> Unit) {
+    var q by remember { mutableStateOf("") }
+    AlertDialog(
+        onDismissRequest = onClose,
+        confirmButton = { TextButton(onClick = onClose) { Text(stringResource(R.string.map_close)) } },
+        title = { Text(stringResource(R.string.map_pick)) },
+        text = {
+            Column {
+                OutlinedTextField(q, { q = it }, singleLine = true, label = { Text(stringResource(R.string.map_search)) }, modifier = Modifier.fillMaxWidth())
+                Spacer(Modifier.height(6.dp))
+                val needle = q.trim().lowercase()
+                Column(Modifier.heightIn(max = 460.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    for (g in groups) {
+                        val hits = g.tables.filter { t -> needle.isEmpty() || t.title.lowercase().contains(needle) || t.def.name.lowercase().contains(needle) || t.def.absId.toString() == needle }
+                        if (hits.isEmpty()) continue
+                        Text(g.title, color = RxColors.brand, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 6.dp))
+                        for (t in hits) Row(Modifier.fillMaxWidth().clickable { onPick(t.def.absId) }.background(RxColors.card, RoundedCornerShape(6.dp)).padding(8.dp)) {
+                            Text("#${t.def.absId}", color = RxColors.muted, fontSize = 11.sp, modifier = Modifier.width(52.dp))
+                            Text(t.title, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                            if (t.level > 1) Text("Lv${t.level}", color = RxColors.warn, fontSize = 10.sp)
+                        }
+                    }
+                }
+            }
+        },
+    )
+}
+
+private fun cellText(def: TableDef, raw: Long): String =
+    if (def.gain == 0f) raw.toString()
+    else rx.protocol.Fmt.fixed(if (Convert.isOutOfRange(def, raw)) Convert.rawToPhysicalExact(def, raw) else Convert.rawToPhysical(def, raw), def.decimals.coerceIn(0, 6))
+        .let { t -> if (t.startsWith("-") && t.drop(1).all { it == '0' || it == '.' }) t.drop(1) else t }  // 不顯示 -0
+
+private fun fmtNum(v: Double): String = rx.protocol.Fmt.fixed(v, 4).trimEnd('0').trimEnd('.').ifEmpty { "0" }
+private fun fmtAxis(v: Float): String = if (v == kotlin.math.floor(v)) v.toLong().toString() else rx.protocol.Fmt.fixed(v.toDouble(), 2).trimEnd('0').trimEnd('.')
+
+private fun heat(f: Float): Color {
+    val c = when {
+        f < 0.5f -> lerp(Color(0xFF2F6BFF), Color(0xFF2BB673), f * 2)
+        else -> lerp(Color(0xFF2BB673), Color(0xFFE5484D), (f - 0.5f) * 2)
+    }
+    return lerp(RxColors.card, c, 0.42f)
+}
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+@Composable
+internal fun TuneVisualChart(tune: Tune, def: TableDef, rev: Int, sel: Sel, onTap: (Int, Int) -> Unit) {
+    val rows = tune.rows(def.absId) ?: return
+    val rCnt = rows.size
+    val cCnt = rows.firstOrNull()?.size ?: return
+    fun phys(v: Long) = v.toDouble() * def.gain + def.offset
+    var lo = Double.MAX_VALUE; var hi = -Double.MAX_VALUE
+    for (r in rows) { for (v in r) { val p = phys(v); if (p < lo) lo = p; if (p > hi) hi = p } }
+    val sp = (hi - lo).takeIf { it > 1e-9 } ?: 1.0
+    val aR = sel.r1.coerceIn(0, rCnt - 1)
+    androidx.compose.foundation.Canvas(Modifier.fillMaxSize().clickable { onTap(aR, (sel.c1 + 1) % cCnt) }) {
+        for (r in 0 until rCnt) {
+            val p = androidx.compose.ui.graphics.Path()
+            for (c in 0 until cCnt) {
+                val x = if (cCnt > 1) c.toFloat() / (cCnt - 1) * size.width else size.width * 0.5f
+                val y = size.height * (1f - ((phys(rows[r][c]) - lo) / sp).toFloat().coerceIn(0f, 1f))
+                if (c == 0) p.moveTo(x, y) else p.lineTo(x, y)
+            }
+            drawPath(p, if (r == aR) RxColors.brandInk else RxColors.muted.copy(0.35f), style = Stroke(if (r == aR) 2.5.dp.toPx() else 1.dp.toPx()))
+        }
+    }
+}
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+

@@ -1,0 +1,52 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="72dp"
+    android:height="72dp"
+    android:viewportWidth="72"
+    android:viewportHeight="72">
+
+    <group
+        android:name="ring_outer"
+        android:pivotX="36"
+        android:pivotY="36">
+        <path
+            android:fillColor="#00000000"
+            android:pathData="M36,6 A30,30 0 1,1 8,46"
+            android:strokeColor="#2563EB"
+            android:strokeLineCap="round"
+            android:strokeWidth="4.2" />
+    </group>
+
+    <group
+        android:name="ring_mid"
+        android:pivotX="36"
+        android:pivotY="36">
+        <path
+            android:fillColor="#00000000"
+            android:pathData="M58,36 A22,22 0 1,1 16,26"
+            android:strokeColor="#F97316"
+            android:strokeLineCap="round"
+            android:strokeWidth="4.2" />
+    </group>
+
+    <group
+        android:name="ring_inner"
+        android:pivotX="36"
+        android:pivotY="36">
+        <path
+            android:fillColor="#00000000"
+            android:pathData="M36,50 A14,14 0 1,1 48,29"
+            android:strokeColor="#EF4444"
+            android:strokeLineCap="round"
+            android:strokeWidth="4.2" />
+    </group>
+
+    <group
+        android:name="star_core"
+        android:pivotX="36"
+        android:pivotY="36">
+        <path
+            android:fillColor="#FACC15"
+            android:pathData="M36.0,26.5 L38.39,32.72 L45.04,33.06 L39.86,37.25 L41.58,43.69 L36.0,40.05 L30.42,43.69 L32.14,37.25 L26.96,33.06 L33.61,32.72 Z" />
+    </group>
+</vector>

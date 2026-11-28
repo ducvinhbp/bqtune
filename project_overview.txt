@@ -1,0 +1,467 @@
+﻿=== 1. DANH SACH FILE MA NGUON ===
+.idea\AndroidProjectSystem.xml
+.idea\gradle.xml
+.idea\migrations.xml
+.idea\misc.xml
+app\src\main\kotlin\io\github\xeno_hf\rex\Gps.kt
+app\src\main\kotlin\io\github\xeno_hf\rex\MainActivity.kt
+app\src\main\kotlin\io\github\xeno_hf\rex\Platform.kt
+app\src\main\kotlin\io\github\xeno_hf\rex\RxApp.kt
+app\src\main\res\drawable\ic_launcher_fg.xml
+app\src\main\res\drawable\ic_stat_rex.xml
+app\src\main\res\mipmap-anydpi-v26\ic_launcher.xml
+app\src\main\res\values\strings.xml
+app\src\main\res\values\themes.xml
+app\src\main\res\values-b+zh+Hans\strings.xml
+app\src\main\res\values-b+zh+Hant\strings.xml
+app\src\main\res\values-ja\strings.xml
+app\src\main\res\xml\file_paths.xml
+app\src\main\res\xml\locales_config.xml
+app\src\main\AndroidManifest.xml
+rx-app\build\generated\compose\resourceGenerator\kotlin\androidMainResourceCollectors\io\github\xeno_hf\rex\res\ActualResourceCollectors.kt
+rx-app\build\generated\compose\resourceGenerator\kotlin\commonMainResourceAccessors\io\github\xeno_hf\rex\res\Font0.commonMain.kt
+rx-app\build\generated\compose\resourceGenerator\kotlin\commonMainResourceCollectors\io\github\xeno_hf\rex\res\ExpectResourceCollectors.kt
+rx-app\build\generated\compose\resourceGenerator\kotlin\commonResClass\io\github\xeno_hf\rex\res\Res.kt
+rx-app\build\generated\compose\resourceGenerator\kotlin\iosArm64MainResourceCollectors\io\github\xeno_hf\rex\res\ActualResourceCollectors.kt
+rx-app\src\androidMain\kotlin\io\github\xeno_hf\rex\ui\PlatformUi.android.kt
+rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\ui\CalHostRx.kt
+rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\ui\Channels.kt
+rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\ui\Dashboard.kt
+rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\ui\DerivedChannels.kt
+rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\ui\FunButton.kt
+rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\ui\Gauges.kt
+rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\ui\MapPage.kt
+rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\ui\Monitor.kt
+rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\ui\MonitorTab.kt
+rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\ui\More.kt
+rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\ui\PlatformUi.kt
+rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\ui\Records.kt
+rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\ui\Root.kt
+rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\ui\Scope.kt
+rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\ui\Strings.kt
+rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\ui\Theme.kt
+rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\ui\TunePage.kt
+rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Fs.kt
+rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Platform.kt
+rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt
+rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Tuning.kt
+rx-app\src\iosMain\kotlin\io\github\xeno_hf\rex\ui\PlatformUi.ios.kt
+rx-app\src\iosMain\kotlin\io\github\xeno_hf\rex\IosEntry.kt
+rx-app\src\iosMain\kotlin\io\github\xeno_hf\rex\IosPlatform.kt
+rx-app\src\iosMain\kotlin\io\github\xeno_hf\rex\MiniUnzip.kt
+rx-defs\build\kotlin\kotlin-project-shared-data\rootPublicationCoordinates_metadataApiElements.json
+rx-defs\build\kotlinProjectStructureMetadata\kotlin-project-structure-metadata.json
+rx-defs\src\commonMain\kotlin\rx\defs\BuiltinDefs.kt
+rx-defs\src\commonMain\kotlin\rx\defs\ChannelRegistry.kt
+rx-defs\src\commonMain\kotlin\rx\defs\Loga.kt
+rx-defs\src\jvmTest\kotlin\rx\defs\BuiltinDefsTest.kt
+rx-ios\app\Assets.xcassets\AppIcon.appiconset\Contents.json
+rx-ios\app\Assets.xcassets\Contents.json
+rx-protocol\build\kotlin\kotlin-project-shared-data\rootPublicationCoordinates_metadataApiElements.json
+rx-protocol\build\kotlinProjectStructureMetadata\kotlin-project-structure-metadata.json
+rx-protocol\src\commonMain\kotlin\rx\protocol\Broadcast.kt
+rx-protocol\src\commonMain\kotlin\rx\protocol\ChannelTable.kt
+rx-protocol\src\commonMain\kotlin\rx\protocol\Common.kt
+rx-protocol\src\commonMain\kotlin\rx\protocol\Fmt.kt
+rx-protocol\src\commonMain\kotlin\rx\protocol\Frame.kt
+rx-protocol\src\commonMain\kotlin\rx\protocol\FrameParser.kt
+rx-protocol\src\commonMain\kotlin\rx\protocol\Rpc.kt
+rx-protocol\src\commonMain\kotlin\rx\protocol\RxRaw.kt
+rx-protocol\src\commonMain\kotlin\rx\protocol\Sdo.kt
+rx-protocol\src\commonMain\kotlin\rx\protocol\SdoDownload.kt
+rx-protocol\src\commonMain\kotlin\rx\protocol\SdoPort.kt
+rx-protocol\src\iosMain\kotlin\rx\protocol\IOException.ios.kt
+rx-protocol\src\jvmMain\kotlin\rx\protocol\IOException.jvm.kt
+rx-protocol\src\jvmMain\kotlin\rx\protocol\Replay.kt
+rx-protocol\src\jvmMain\kotlin\rx\protocol\RxRawIo.kt
+rx-protocol\src\jvmTest\kotlin\rx\protocol\FmtTest.kt
+rx-protocol\src\jvmTest\kotlin\rx\protocol\SdoDownloadTest.kt
+rx-protocol\src\jvmTest\kotlin\rx\protocol\SdoTest.kt
+rx-session\build\kotlinProjectStructureMetadata\kotlin-project-structure-metadata.json
+rx-session\src\commonMain\kotlin\rx\session\Decoded.kt
+rx-session\src\commonMain\kotlin\rx\session\Discovery.kt
+rx-session\src\commonMain\kotlin\rx\session\JsonLine.kt
+rx-session\src\commonMain\kotlin\rx\session\LogReplayTransport.kt
+rx-session\src\commonMain\kotlin\rx\session\MapDefs.kt
+rx-session\src\commonMain\kotlin\rx\session\RawDeflate.kt
+rx-session\src\commonMain\kotlin\rx\session\Recorder.kt
+rx-session\src\commonMain\kotlin\rx\session\Session.kt
+rx-session\src\commonMain\kotlin\rx\session\Sha256.kt
+rx-session\src\commonMain\kotlin\rx\session\ShareExport.kt
+rx-session\src\commonMain\kotlin\rx\session\SyncCode.kt
+rx-session\src\commonMain\kotlin\rx\session\Transport.kt
+rx-session\src\commonMain\kotlin\rx\session\UplinkLink.kt
+rx-session\src\commonMain\kotlin\rx\session\WallClock.kt
+rx-session\src\commonMain\kotlin\rx\session\WriteGate.kt
+rx-session\src\commonMain\kotlin\rx\session\XblPack.kt
+rx-session\src\commonMain\kotlin\rx\session\ZipImport.kt
+rx-session\src\commonMain\kotlin\rx\session\ZipStore.kt
+rx-session\src\iosMain\kotlin\rx\session\PosixNet.kt
+rx-session\src\iosMain\kotlin\rx\session\RawDeflate.ios.kt
+rx-session\src\iosMain\kotlin\rx\session\Sha256.ios.kt
+rx-session\src\jvmMain\kotlin\rx\session\sync\SyncClient.kt
+rx-session\src\jvmMain\kotlin\rx\session\sync\SyncCrypto.kt
+rx-session\src\jvmMain\kotlin\rx\session\sync\SyncServer.kt
+rx-session\src\jvmMain\kotlin\rx\session\sync\SyncWire.kt
+rx-session\src\jvmMain\kotlin\rx\session\Discovery.jvm.kt
+rx-session\src\jvmMain\kotlin\rx\session\ImportIo.kt
+rx-session\src\jvmMain\kotlin\rx\session\RawDeflate.jvm.kt
+rx-session\src\jvmMain\kotlin\rx\session\Sha256.jvm.kt
+rx-session\src\jvmMain\kotlin\rx\session\TcpTransport.kt
+rx-session\src\jvmMain\kotlin\rx\session\Uplink.kt
+rx-session\src\jvmMain\kotlin\rx\session\UplinkServer.kt
+rx-session\src\jvmMain\kotlin\rx\session\UplinkStream.kt
+rx-session\src\jvmTest\kotlin\rx\session\BuiltinPlatformTest.kt
+rx-session\src\jvmTest\kotlin\rx\session\CalibrationFencingTest.kt
+rx-session\src\jvmTest\kotlin\rx\session\ChannelRequestTest.kt
+rx-session\src\jvmTest\kotlin\rx\session\DiscoveryTest.kt
+rx-session\src\jvmTest\kotlin\rx\session\FaultCodeTest.kt
+rx-session\src\jvmTest\kotlin\rx\session\ImportGuardTest.kt
+rx-session\src\jvmTest\kotlin\rx\session\MapDefsTest.kt
+rx-session\src\jvmTest\kotlin\rx\session\PlatformRoutingTest.kt
+rx-session\src\jvmTest\kotlin\rx\session\PlaybackHandshakeTest.kt
+rx-session\src\jvmTest\kotlin\rx\session\PublicationSafetyTest.kt
+rx-session\src\jvmTest\kotlin\rx\session\RecorderCloseTest.kt
+rx-session\src\jvmTest\kotlin\rx\session\RecordingRoundTripTest.kt
+rx-session\src\jvmTest\kotlin\rx\session\Sha256Test.kt
+rx-session\src\jvmTest\kotlin\rx\session\ShareExportTest.kt
+rx-session\src\jvmTest\kotlin\rx\session\SyncGuardTest.kt
+rx-session\src\jvmTest\kotlin\rx\session\SyncRevocationTest.kt
+rx-session\src\jvmTest\kotlin\rx\session\SyncTest.kt
+rx-session\src\jvmTest\kotlin\rx\session\TcpTransportTest.kt
+rx-session\src\jvmTest\kotlin\rx\session\WriteGateCalibrationTest.kt
+rx-session\src\jvmTest\kotlin\rx\session\WriteGatePublicTest.kt
+rx-session\src\jvmTest\kotlin\rx\session\XblPackTest.kt
+rx-session\src\jvmTest\kotlin\rx\session\ZipStoreTest.kt
+xb-calui\src\commonMain\kotlin\xb\calui\CalHost.kt
+xb-calui\src\commonMain\kotlin\xb\calui\CalPages.kt
+xb-calui\src\commonMain\kotlin\xb\calui\CalStrings.kt
+xb-calui\src\commonMain\kotlin\xb\calui\CalText.kt
+xb-calui\src\commonMain\kotlin\xb\calui\PagesAccessory.kt
+xb-calui\src\commonMain\kotlin\xb\calui\PagesEngine.kt
+xb-calui\src\commonMain\kotlin\xb\calui\PagesFuelSpark.kt
+xb-calui\src\commonMain\kotlin\xb\calui\PagesVehicle.kt
+xb-calui\src\commonMain\kotlin\xb\calui\Widgets.kt
+xb-link\build\kotlinProjectStructureMetadata\kotlin-project-structure-metadata.json
+xb-link\src\commonMain\kotlin\xb\link\EcuSync.kt
+xb-link\src\commonMain\kotlin\xb\link\Learning.kt
+xb-link\src\commonMain\kotlin\xb\link\LiveTuning.kt
+xb-link\src\commonMain\kotlin\xb\link\Sdo.kt
+xb-link\src\jvmTest\kotlin\xb\link\AmcValidationTest.kt
+xb-link\src\jvmTest\kotlin\xb\link\LiveTuningSafetyTest.kt
+xb-link\src\jvmTest\kotlin\xb\link\WriteSafetyTest.kt
+xb-tune\build\kotlin\kotlin-project-shared-data\rootPublicationCoordinates_metadataApiElements.json
+xb-tune\build\kotlinProjectStructureMetadata\kotlin-project-structure-metadata.json
+xb-tune\src\commonMain\kotlin\xb\tune\CalCommands.kt
+xb-tune\src\commonMain\kotlin\xb\tune\CalItems.kt
+xb-tune\src\commonMain\kotlin\xb\tune\CalStep.kt
+xb-tune\src\commonMain\kotlin\xb\tune\Convert.kt
+xb-tune\src\commonMain\kotlin\xb\tune\Labels.kt
+xb-tune\src\commonMain\kotlin\xb\tune\Platform.kt
+xb-tune\src\commonMain\kotlin\xb\tune\ScaleData.kt
+xb-tune\src\commonMain\kotlin\xb\tune\Scope.kt
+xb-tune\src\commonMain\kotlin\xb\tune\TableDef.kt
+xb-tune\src\commonMain\kotlin\xb\tune\TableList.kt
+xb-tune\src\commonMain\kotlin\xb\tune\Tune.kt
+xb-tune\src\commonMain\kotlin\xb\tune\TuneCompare.kt
+xb-tune\src\commonMain\kotlin\xb\tune\TuneConvert.kt
+xb-tune\src\commonMain\kotlin\xb\tune\TuneFile.kt
+xb-tune\src\commonMain\kotlin\xb\tune\TunePack.kt
+xb-tune\src\commonMain\kotlin\xb\tune\Xml.kt
+xb-tune\src\commonTest\kotlin\xb\tune\ClearLearnTest.kt
+xb-tune\src\commonTest\kotlin\xb\tune\CoreTest.kt
+xb-tune\src\commonTest\kotlin\xb\tune\EditTest.kt
+xb-tune\src\commonTest\kotlin\xb\tune\RebaseTest.kt
+xb-tune\src\commonTest\kotlin\xb\tune\ScopeTest.kt
+xb-tune\src\commonTest\kotlin\xb\tune\TunePackSerialTest.kt
+
+=== 2. NOI DUNG README.md ===
+# ReX
+
+ç¹é«”ä¸­æ–‡ | [English](README.en.md)
+
+aRacer RC X ç³»åˆ— ECU çš„ Androidï¼iOS å³æ™‚å„€è¡¨ã€è³‡æ–™è¨˜éŒ„èˆ‡å³æ™‚èª¿æ ¡ Appã€‚
+
+**éžå®˜æ–¹**ç¬¬ä¸‰æ–¹å·¥å…·ï¼Œèˆ‡ aRacer ç„¡é—œã€‚å¹³å¸¸åªè®€ï¼›åªæœ‰æŒ‰å„€è¡¨æŽ§åˆ¶éˆ•ï¼Œæˆ–è‡ªå·±æŒ‰ä¸‹ã€Œé–‹å§‹èª¿æ ¡ã€ä¹‹å¾Œæ‰æœƒå¯«å…¥ ECUã€‚ä¸æ”¹å¯†ç¢¼ã€ä¸ç‡’éŒ„éŸŒé«”ã€‚
+
+<img src="docs/screenshots/landscape.webp" alt="æ©«å‘é€²éšŽå„€è¡¨" width="960">
+
+| é€²éšŽ | å·¡èˆª | ç›£æŽ§ |
+| :---: | :---: | :---: |
+| <img src="docs/screenshots/advanced.webp" alt="é€²éšŽ" width="250"> | <img src="docs/screenshots/cruise.webp" alt="å·¡èˆª" width="250"> | <img src="docs/screenshots/monitor.webp" alt="ç›£æŽ§" width="250"> |
+
+<details>
+<summary>æ›´å¤šç•«é¢</summary>
+
+| å¤šé€šé“ç¤ºæ³¢ | é€šé“åˆ—è¡¨ |
+| :---: | :---: |
+| <img src="docs/screenshots/scope.webp" alt="å¤šé€šé“ç¤ºæ³¢" width="300"> | <img src="docs/screenshots/channels.webp" alt="é€šé“åˆ—è¡¨" width="300"> |
+
+| æš—è‰²ä¸»é¡Œ | æ·ºè‰²ä¸»é¡Œ |
+| :---: | :---: |
+| <img src="docs/screenshots/red.webp" alt="æš—è‰²ä¸»é¡Œ" width="300"> | <img src="docs/screenshots/light.webp" alt="æ·ºè‰²ä¸»é¡Œ" width="300"> |
+
+| éŒ„è£½ç´€éŒ„ | è¨­å®š |
+| :---: | :---: |
+| <img src="docs/screenshots/recordings.webp" alt="éŒ„è£½ç´€éŒ„" width="300"> | <img src="docs/screenshots/settings.webp" alt="è¨­å®š" width="300"> |
+
+| å³æ™‚èª¿æ ¡ | é¸è¡¨ |
+| :---: | :---: |
+| <img src="docs/screenshots/tune.webp" alt="å³æ™‚èª¿æ ¡" width="300"> | <img src="docs/screenshots/tables.webp" alt="é¸è¡¨" width="300"> |
+
+</details>
+
+## åŠŸèƒ½
+
+- ä¸‰ç¨®å„€è¡¨ç‰ˆé¢ã€æœ€å¤š 6 é€šé“ç¤ºæ³¢ã€é€šé“åˆ—è¡¨èˆ‡æ•…éšœç¢¼
+- éŒ„è£½ `.loga`ï¼ˆèˆ‡ XTune ç›¸å®¹ï¼‰ï¼Œå¯é›¢ç·šé‡æ’­
+- å„€è¡¨æŽ§åˆ¶ MAPï¼ATï¼Pitï¼LCï¼TCï¼EBï¼ˆä¾ ECU åž‹è™Ÿèˆ‡æŽˆæ¬Šï¼‰
+- å³æ™‚èª¿æ ¡ï¼šæ²¹åœ–ã€å–®å€¼èˆ‡é–‹é—œï¼Œæ”¹å®Œåœæ‰‹ç´„ 1.2 ç§’å¯«å…¥ä¸¦è®€å›žç¢ºèªï¼›æ²¹åœ–ä¸Šé¡¯ç¤ºå¼•æ“Žç›®å‰çš„ä½ç½®
+- åŠŸèƒ½å°ˆé ï¼šæ€ é€Ÿã€TPS å­¸ç¿’ã€å¿«æŽ’ã€eBoostã€å›žç«ã€è‡ªå‹•æš–è»Šã€è‡ªå‹•èª¿æ ¡ç­‰ï¼ˆä¾ ECU åž‹è™Ÿï¼‰
+- è·Ÿé›»è…¦ç‰ˆ [XenoBrex](https://github.com/xeno-hf/XenoBrex) é…å°åŒæ­¥ï¼šå–å¾—èª¿æ ¡åŒ…ã€ä¸Šå‚³éŒ„è£½ï¼ˆåŠ å¯†é€£ç·šï¼›ç›®å‰åªæœ‰ Android ç‰ˆï¼ŒiOS ç‰ˆé‚„ä¸èƒ½åŒæ­¥ï¼Œæ‰€ä»¥ä¹Ÿé‚„ä¸èƒ½å³æ™‚èª¿æ ¡ï¼‰
+- è‡ªå‹•å°‹æ‰¾ ECUã€æ–·ç·šé‡é€£ã€æ‰‹æ©Ÿ GPS è»Šé€Ÿ
+- ä»‹é¢ï¼šEnglishã€ç¹é«”ä¸­æ–‡ã€ç®€ä½“ä¸­æ–‡ã€æ—¥æœ¬èªž
+
+## é–‹å§‹ä½¿ç”¨
+
+1. å¾ž [Releases](https://github.com/xeno-hf/ReX/releases/latest) ä¸‹è¼‰ Android APK æˆ– iOS æœªç°½ç«  IPAã€‚iOS è«‹å…ˆç”¨ AltStoreã€Sideloadly ç­‰å·¥å…·ï¼Œä»¥è‡ªå·±çš„ Apple ID ç°½ç½²å®‰è£ï¼›ä¸éœ€è¦è‡ªè¡Œç·¨è­¯ï¼ŒIPA ä¸èƒ½ç›´æŽ¥é»žé–‹å®‰è£ã€‚
+2. é€£ä¸Š ECU çš„ Wi-Fiï¼Œé–‹å•Ÿ ReX æŒ‰é€£ç·šã€‚ä¹Ÿå¯ä»¥åŒ¯å…¥ `.loga` é›¢ç·šé‡æ’­ã€‚
+
+ReX å…§å»ºå„åž‹è™Ÿå¸¸ç”¨çš„ç›£æŽ§é€šé“ï¼Œé€£ç·šæ™‚æœƒä¾ ECU è‡ªå‹•åˆ‡æ›ï¼Œä¸éœ€è¦åŒ¯å…¥ä»»ä½•æª”æ¡ˆã€‚æƒ³çœ‹å®Œæ•´é€šé“çš„è©±ï¼Œå¯ä»¥åœ¨è¨­å®šè£¡å¦å¤–åŒ¯å…¥è‡ªå·±çš„ ControlFile XMLã€‚
+
+å³æ™‚èª¿æ ¡éœ€è¦èª¿æ ¡åŒ…ï¼ˆè¡¨çš„å®šç¾©ï¼‰ï¼šåœ¨é›»è…¦è£ XenoBrexï¼ŒåŒ¯å…¥è‡ªå·±çš„å®šç¾©æª”å¾Œï¼Œç”¨ã€Œæ›´å¤š â†’ åŒæ­¥åˆ°é›»è…¦ã€è·Ÿ ReX é…å°åŒæ­¥å³å¯ã€‚ReX ä¸é™„å®šç¾©æª”èˆ‡é‡‘é‘°ã€‚
+
+éœ€æ±‚ï¼šAndroid 10+ï¼iOS 15+ï¼ˆiPhoneï¼iPadï¼‰ã€‚è·Ÿ XenoBrex é…å°ï¼ˆä»¥åŠéœ€è¦å®ƒçš„å³æ™‚èª¿æ ¡ï¼‰ç›®å‰åªæœ‰ Android ç‰ˆã€‚ç›£æŽ§èˆ‡å„€è¡¨æŽ§åˆ¶ç›®å‰åªæœ‰ Android ç‰ˆæ­é… Mini X å¯¦è»Šé©—è­‰éŽï¼›iOS å¯¦è»Šé€£ç·šã€å…¶ä»–åž‹è™Ÿèˆ‡**å³æ™‚èª¿æ ¡çš„å¯¦è»Šå¯«å…¥å°šæœªé©—è­‰**ã€‚
+
+## ä½¿ç”¨æ•™å­¸
+
+[å®‰è£ã€é€£ç·šã€å„€è¡¨ã€éŒ„è£½ã€èª¿æ ¡](docs/guides/getting-started.md)ã€‚å•é¡Œèˆ‡æƒ³æ³•æ­¡è¿Žåˆ° [Discussions](https://github.com/xeno-hf/ReX/discussions)ã€‚
+
+## å»ºç½®
+
+éœ€è¦ JDK 17+ èˆ‡ Android SDKï¼ˆPlatform 35ï¼‰ã€‚
+
+```sh
+./gradlew :app:assembleRelease
+```
+
+æœªè¨­å®šè‡ªå·±çš„ç°½ç« æ™‚ï¼Œrelease ç‰ˆæœƒç”¨ debug key ç°½ã€‚
+
+iOS éœ€è¦ macOS èˆ‡ Xcodeï¼Œç”¢å‡ºæœªç°½ç«  IPAï¼Œè«‹ç”¨è‡ªå·±çš„ Apple ID ç°½ç« ï¼š
+
+```sh
+./rx-ios/app/build.sh device
+```
+
+## å®‰å…¨
+
+- æ¯ä¸€å€‹é€å‡ºçš„å¹€éƒ½å…ˆéŽå¯«å…¥é–˜é–€ï¼ˆ`rx-session/src/commonMain/kotlin/rx/session/WriteGate.kt`ï¼‰ï¼šå¹³å¸¸åªæ”¾è¡Œè®€å–èˆ‡å„€è¡¨æŽ§åˆ¶ï¼›æŒ‰ä¸‹ã€Œé–‹å§‹èª¿æ ¡ã€å¾Œæ‰æ”¾è¡Œèª¿æ ¡åŒ…è£¡çš„è¡¨èˆ‡åŠŸèƒ½å°ˆé çš„å‘½ä»¤ã€‚å¯†ç¢¼è®Šæ›´ã€ç‡’éŒ„èˆ‡éŸŒé«”æ“ä½œä¸€å¾‹æ“‹ä¸‹ã€‚
+- é–‹å§‹èª¿æ ¡æ™‚å…ˆæ•´ä»½è®€å›ž ECUï¼Œå‚™ä»½å­˜å¥½ä¸¦è®€å›žç¢ºèªä¹‹å¾Œæ‰æ”¾è¡Œå¯«å…¥ï¼›å‚™ä»½å­˜ä¸èµ·ä¾†å°±ä¸é–‹å§‹ã€‚
+- èª¿æ ¡åŒ…çš„å¹³å°ã€ç‰ˆæœ¬ï¼ˆVï¼Cï¼‰èˆ‡è»Šç¨®ä»£è™Ÿï¼ˆTable IDï¼‰éƒ½è¦è·Ÿ ECU ä¸€è‡´æ‰å¯«ï¼›æ–·ç·šã€é‡é€£æˆ–æ›äº† ECU æœƒç«‹åˆ»æ”¶å›žå¯«å…¥æ¬Šé™ï¼Œè¦é‡æ–°é–‹å§‹èª¿æ ¡ã€‚
+- ECU æ‹’çµ•çš„è¡¨ä¸å†é€å‡ºã€‚ã€Œé‚„åŽŸã€å…ˆé—œæŽ‰ ECU çš„è‡ªå‹•å­¸ç¿’ï¼ˆè‡ªå‹•èª¿æ ¡ã€è¶…ç´šè‡ªå‹•èª¿æ ¡ã€å¯¬åŸŸé–‰è¿´è·¯ï¼‰ä¸¦ç¢ºèªå·²é—œï¼Œé‡è®€é–‹å§‹æ™‚å‚™ä»½çš„æ¯ä¸€å¼µè¡¨ï¼Œä¸åŒæˆ–ä¸ç¢ºå®šçš„é€åˆ—é‡å¯«ä¸¦è®€å›žç¢ºèªï¼Œæœ€å¾ŒæŠŠè‡ªå‹•å­¸ç¿’æ¢å¾©æˆå‚™ä»½æ™‚çš„è¨­å®šï¼›æœƒåˆ—å‡ºæ²’èƒ½é‚„åŽŸçš„è¡¨ã€‚
+- æ”¹è¡¨æœƒç›´æŽ¥æ”¹è®Šå¼•æ“Žçš„è¡Œç‚ºã€‚è«‹åœ¨å®‰å…¨çš„åœ°æ–¹ã€åœè»Šç‹€æ…‹ä¸‹èª¿æ ¡ï¼Œæ”¹éŽçš„è¨­å®šè‡ªå·±è² è²¬ã€‚
+- é€£ç·šæ™‚æœƒè¨­å®š ECU çš„å»£æ’­é€šé“ï¼›XTune ä¸‹æ¬¡é€£ç·šæœƒè‡ªè¡Œå¯«å›žã€‚
+- é¢¨éšªè‡ªè² ã€‚é¨Žè»Šæ™‚è«‹å°ˆå¿ƒçœ‹è·¯ã€‚
+
+## æŽˆæ¬Š
+
+GPL-3.0ï¼Œè¦‹ [LICENSE](LICENSE)ã€‚å­—åž‹ Oxanium æŽ¡ SIL Open Font Licenseã€‚å•†æ¨™è²æ˜Žè¦‹ [NOTICE.md](NOTICE.md)ã€‚
+
+
+=== 3. NOI DUNG WriteGate.kt ===
+package rx.session
+
+import rx.protocol.hex
+import rx.protocol.CanId
+import rx.protocol.DashFn
+import rx.protocol.DashTable
+import rx.protocol.Frame
+import rx.protocol.Rpc
+import rx.protocol.Sdo
+
+/**
+ * Every outgoing frame passes this allowlist before transmission.
+ * Monitoring setup, login, heartbeat and read-only SDO uploads are permitted.
+ * Dashboard controls are limited to MAP / AT / Pit / LC / TC / EB with validated sizes and values.
+ * Calibration writes are blocked unless live tuning is started ([calibration]): then only the loaded
+ * definition's tables (expedited or block download) and the listed function-page commands pass.
+ * Password changes, firmware flashing, whole-image flash writes and other objects are always blocked.
+ */
+class WriteGate(private val deviceType: Int, initialRefusals: Long = 0, calibration: Set<Int>? = null) {
+    class Refused(msg: String) : RuntimeException(msg)
+
+    companion object {
+        /** ä¸€åˆ—è¡¨æ ¼æœ€å¤§çš„å€å¡Šå¯«å…¥ï¼ˆæœ€å¤§çš„è¡¨ä¸€åˆ—ç´„ 100 æ ¼ Ã— 4 bytesï¼‰ã€‚ */
+        const val MAX_BLOCK_BYTES = 4096L
+    }
+
+    /**
+     * èª¿æ ¡æ¨¡å¼ï¼ˆReX 1.0 å³æ™‚èª¿æ ¡ï¼‰ï¼šè¼‰å…¥å®šç¾©åŒ…ã€ä½¿ç”¨è€…é–‹å•Ÿèª¿æ ¡å¾Œæ‰æœ‰å€¼ã€‚
+     * åªå‡†å¯«é€™äº›ç‰©ä»¶ï¼ˆï¼å®šç¾©åŒ…è£¡çš„è¡¨ï¼Œ0x3000ï¼‹è¡¨è™Ÿï¼‰ï¼Œå¯«æ³•åªæœ‰ XTune æ”¹è¡¨ç”¨çš„å…©ç¨®ï¼š
+     * expeditedï¼ˆ4 bytes ä»¥å…§ï¼‰èˆ‡å€å¡Šå¯«å…¥ï¼ˆ0xC6 èµ·å§‹ â†’ åˆ†æ®µ â†’ 0xC1 çµæŸï¼Œè¦‹ [rx.protocol.SdoDownload]ï¼‰ã€‚
+     * æ”¹å¯†ç¢¼ã€åˆ·éŸŒé«”ã€æ•´åŒ…å¯« flashã€å…¶ä»–ç‰©ä»¶ç…§èˆŠå…¨æ“‹ã€‚nullï¼é—œé–‰ï¼ˆé è¨­ï¼‰ã€‚
+     */
+    var calibration: Set<Int>? = calibration
+        set(v) { field = v; block = null }
+
+    /**
+     * èª¿æ ¡æ¨¡å¼ä¸‹å¦å¤–æ”¾è¡Œçš„å‘½ä»¤å¹€ï¼ˆåŠŸèƒ½å°ˆé ï¼šè‡ªå‹•æš–è»Šã€æ€ é€Ÿèª¿æ•´ã€TPS å­¸ç¿’ã€å™´å˜´æ ¡æ­£ã€ä¿é¤Šè³‡è¨Šçš„ SDO å¯«å…¥ï¼Œ
+     * ä»¥åŠ ECU ç‡ˆæ•ˆ 0x689ã€æ¯ç¼¸ AFR è®€å– 0x680 `62`ï¼‰ã€‚æ¸…å–®åœ¨ xb-tune çš„ CalCommandsï¼Œç”± App å±¤æŽ¥é€²ä¾†ï¼›
+     * åªåœ¨ [calibration] é–‹è‘—æ™‚æœ‰æ•ˆã€‚nullï¼ä¸æ”¾è¡Œä»»ä½•å‘½ä»¤ï¼ˆé è¨­ï¼‰ã€‚
+     */
+    var commands: ((Frame) -> Boolean)? = null
+
+    private fun commandAllows(f: Frame) = calibration != null && commands?.invoke(f) == true
+
+    /**
+     * é€²è¡Œä¸­çš„å€å¡Šå¯«å…¥ï¼ˆ0xC6 å®£å‘Šäº†ç‰©ä»¶ã€subã€é•·åº¦ï¼‰ã€‚ä¹‹å¾ŒåªæŽ¥å—é€™ä¸€ç­†çš„åˆ†æ®µï¼ˆåºè™Ÿé€£çºŒã€ç¸½æ®µæ•¸èˆ‡æœ«æ®µé•·åº¦ç…§å®£å‘Šï¼‰ã€
+     * çµæŸå¹€ï¼ˆ0xC1|n<<2ï¼Œn å°å¾—ä¸Šæœ«æ®µé•·åº¦ï¼‰ã€æˆ–åŒä¸€ç‰©ä»¶çš„ abortï¼›å…¶ä»– RPC å¹€ä¸€å¾‹æ“‹ã€‚
+     */
+    private class Download(val addr: Int, val sub: Int, val size: Int) {
+        val total = (size + 6) / 7
+        val lastLen = size - (total - 1) * 7
+        var sent = 0
+        var seq = 0
+        /** ECU ç¢ºèªäº†ç›®å‰é€™å€‹å€å¡Šï¼ˆ0xA0ï¼0xA2ï¼‰ï¼Œä¸‹ä¸€å€‹å€å¡Šæ‰èƒ½å¾žåºè™Ÿ 1 é‡ä¾†ã€‚ */
+        var acked = false
+        /** çµæŸå¹€é€å‡ºäº†ï¼Œç­‰ ECU æœ€å¾Œç¢ºèªï¼›é€™æ®µæ™‚é–“åªæ”¾åŒä¸€ç‰©ä»¶çš„ abortã€‚ */
+        var ended = false
+        val segmentsDone get() = sent == total
+    }
+    private var block: Download? = null
+
+    /** å€å¡Šå¯«å…¥çµæŸï¼ˆæˆåŠŸã€å¤±æ•—æˆ–é€¾æ™‚ï¼‰æ™‚ç”±é€çš„äººå‘¼å«ï¼›ä¹‹å¾Œçš„åˆ†æ®µå¹€ä¸€å¾‹ä¸æ”¾ã€‚ */
+    fun endBlock() { block = null }
+
+    /** é€çš„äººæ”¶åˆ° ECU å°å€å¡Šçš„ç¢ºèªï¼ˆ0xA0 èµ·å§‹å›žæ‡‰ã€0xA2 å€å¡Šç¢ºèªï¼‰æ™‚å‘¼å«ã€‚ */
+    fun blockAcknowledged() { block?.acked = true }
+
+    /** æœ‰æ²’æœ‰æ²’çµæŸçš„å€å¡Šå¯«å…¥ï¼ˆé€çš„äººä¸­é€”æ”¾æ£„æ™‚è¦å…ˆé€ abortï¼‰ã€‚ */
+    val blockOpen: Boolean get() = block != null
+
+    private fun calibrationAllows(addr: Int) = calibration?.contains(addr) == true
+
+    /**
+     * å„€è¡¨éˆ•å¯«å…¥ï¼ˆMAPï¼ATï¼Pitï¼LCï¼TCï¼EBï¼‰åªæ”¾è¡Œå·²é€å¹³å°é©—è­‰çš„ã€Œå¹³å°Ã—ç‰©ä»¶ã€ï¼Œè¦‹ [DashTable]ã€‚
+     * [what] æ˜¯ [Rpc.MAP_SWITCH] æˆ–è©²å¹³å°çš„ [Rpc.dashIndex]ã€‚
+     */
+    fun dashVerified(what: Int): Boolean = DashTable.verified(deviceType, what)
+
+    var refusals = initialRefusals; private set
+
+    fun check(f: Frame) {
+        val why = reason(f)
+        if (why != null) { refusals++; throw Refused("Write gate refused ${f}: $why") }
+        track(f)
+    }
+
+    /** åªå•ã€ä¸æ”¹ç‹€æ…‹ï¼ˆå€å¡Šå¯«å…¥çš„åˆ†æ®µè¦åœ¨ [check] æ™‚æ‰æœƒè¨˜é€²åº¦ï¼‰ã€‚ */
+    fun allows(f: Frame): Boolean = reason(f) == null
+
+    /** æ”¾è¡Œä¹‹å¾Œè¨˜å€å¡Šå¯«å…¥é€²åº¦ã€‚ */
+    private fun track(f: Frame) {
+        if (f.canId != CanId.rpc(deviceType) || f.dlc < 1) return
+        val b0 = f.data[0].toInt() and 0xFF
+        val bl = block
+        when {
+            b0 == 0x80 -> block = null
+            bl != null && !bl.segmentsDone -> { val s = b0 and 0x7F; if (s == 1) bl.acked = false; bl.seq = s; bl.sent++ }
+            bl != null -> if ((b0 and 0xE3) == 0xC1) bl.ended = true
+            b0 == 0xC6 && f.dlc == 8 -> block = Download(
+                (f.data[1].toInt() and 0xFF) or ((f.data[2].toInt() and 0xFF) shl 8), f.data[3].toInt() and 0xFF,
+                (0 until 4).fold(0) { a, i -> a or ((f.data[4 + i].toInt() and 0xFF) shl (8 * i)) })
+        }
+    }
+
+    /** å€å¡Šå¯«å…¥é€²è¡Œä¸­ï¼Œé€™ä¸€å¹€èƒ½ä¸èƒ½é€ã€‚ */
+    private fun blockReason(bl: Download, f: Frame): String? {
+        val d = f.data
+        fun u(i: Int) = d[i].toInt() and 0xFF
+        if (f.dlc != 8) return "block download in progress"
+        val b0 = u(0)
+        if (b0 == 0x80) return if ((u(1) or (u(2) shl 8)) == bl.addr && u(3) == bl.sub) null else "abort for another object during block download"
+        if (bl.ended) return "waiting for the ECU to confirm the block download"
+        if (!bl.segmentsDone) {
+            val s = b0 and 0x7F
+            val last = b0 and 0x80 != 0
+            // åºè™Ÿå¾ž 1 èµ·é€£çºŒï¼›ECU ç¢ºèªä¸€å€‹å€å¡Šå¾Œä¸‹ä¸€å€‹å€å¡Šå¾ž 1 é‡æ–°é–‹å§‹
+            if (s != bl.seq + 1 && !(s == 1 && bl.seq > 0 && bl.acked)) return "block segment out of sequence"
+            if (s !in 1..127) return "bad block segment number"
+            val isLast = bl.sent + 1 == bl.total
+            if (last != isLast) return "block segment count differs from the declared size"
+            if (isLast) for (i in 1 + bl.lastLen..7) if (u(i) != 0) return "padding after the last segment must be zero"
+            return null
+        }
+        val n = 7 - bl.lastLen
+        if (b0 != (0xC1 or (n shl 2))) return "only the block end frame may follow the last segment"
+        for (i in 3..7) if (u(i) != 0) return "bad block end frame"
+        return null
+    }
+
+    private fun dash(addr: Int): DashFn? = DashTable.fnOf(deviceType, addr)
+
+    private fun reason(f: Frame): String? {
+        val d = f.data
+        fun u(i: Int) = d[i].toInt() and 0xFF
+        return when (f.canId) {
+            CanId.rpc(deviceType) -> {
+                if (f.dlc < 1) return "RPC frame too short"
+                // ä¾ SDO å‘½ä»¤å­—ï¼ˆbit7-5ï¼‰åˆ†é¡žï¼Œè¦‹ rx.protocol.Sdo
+                val b0 = u(0)
+                val addr = if (f.dlc >= 3) u(1) or (u(2) shl 8) else -1
+                val sub = if (f.dlc >= 4) u(3) else -1
+                // èª¿æ ¡æ¨¡å¼çš„å€å¡Šå¯«å…¥é€²è¡Œä¸­ï¼šåªæ”¾é€™ä¸€ç­†çš„åˆ†æ®µã€çµæŸå¹€èˆ‡ abort
+                block?.let { bl -> return blockReason(bl, f) }
+                // å¯«å…¥åªæ”¶æ¨™æº– expedited downloadï¼ˆ0x2Xï¼Œbit4ï¼0ã€eï¼1ã€sï¼1ï¼‰ï¼›RX è‡ª 0.3.2 èµ·èˆ‡ XTune åŒé€é€™ç¨®ã€‚
+                when (Sdo.ccs(b0)) {
+                    Sdo.CCS_DOWNLOAD -> when {
+                        b0 and 0xF3 != 0x23 || f.dlc != 8 -> "only expedited writes allowed"
+                        // èª¿æ ¡æ¨¡å¼ï¼šå®šç¾©åŒ…è£¡çš„è¡¨ï¼Œexpedited å¯«ä»»ä½• subï¼ˆä¸€æ¬¡ä¸€åˆ—ï¼‰
+                        calibrationAllows(addr) -> null
+                        // èª¿æ ¡æ¨¡å¼ï¼šåŠŸèƒ½å°ˆé çš„å‘½ä»¤ï¼ˆæ¸…å–®è£¡çš„ç‰©ä»¶èˆ‡å€¼ï¼‰
+                        commandAllows(f) -> null
+                        addr == Rpc.MON_ADDR && sub == Rpc.MON_SUB -> null
+                        addr == Rpc.CHAN_TABLE_ADDR -> null
+                        // å„€è¡¨é‹è¡ŒæœŸæŽ§åˆ¶ï¼š**åªæœ‰å„€è¡¨ä¸Šçš„åŠŸèƒ½**ï¼Œå°±ç®—ç™»å…¥ä¹Ÿä¸é–‹æ”¾å…¶ä»–æ ¡æ­£ã€‚
+                        // ç‰©ä»¶ä¾å¹³å°è€Œå®šï¼ˆè¦‹ rx.protocol.DashTableï¼‰ï¼Œå…¨éƒ¨ 1 byteã€sub 0ã€‚
+                        (addr == Rpc.MAP_SWITCH || dash(addr) != null) && !dashVerified(addr) ->
+                            "dashboard control 0x${addr.hex(4)} not verified on node 0x${deviceType.hex(2)} firmware"
+                        sub == 0 && (4 - ((b0 ushr 2) and 3)) == 1 && addr == Rpc.MAP_SWITCH -> if (u(4) in 1..3) null else "MAP must be 1-3"
+                        // EB æ˜¯ä½å…ƒæ¬„ä½ï¼Œé–˜é–€ç„¡æ³•é©—å‰å€¼ï¼›åªè®€æ”¹å¯« bit0 çš„ç´€å¾‹ç”± Session.setDash ä¿è­‰ï¼Œé€™è£¡åªæ”¾è¡Œç‰©ä»¶èˆ‡å¯¬åº¦ã€‚
+                        sub == 0 && (4 - ((b0 ushr 2) and 3)) == 1 && dash(addr) == DashFn.EB -> null
+                        // ATï¼Pitï¼LCï¼TCï¼šXTune åªå¯« 0/1
+                        sub == 0 && (4 - ((b0 ushr 2) and 3)) == 1 && dash(addr) != null ->
+                            if (u(4) in 0..1) null else "${dash(addr)!!.name} must be 0/1"
+                        else -> "write to 0x${addr.hex(4)}/$sub not allowed"
+                    }
+                    Sdo.CCS_UPLOAD_INIT -> if (b0 == 0x40) null else "bad upload command 0x${b0.hex(2)}"
+                    Sdo.CCS_UPLOAD_SEG -> if (b0 == 0x60 || b0 == 0x70) null else "bad segment command 0x${b0.hex(2)}"
+                    // block uploadï¼šA0/A4 èµ·å§‹ã€A3 é–‹å§‹ã€A2 ç¢ºèªã€A1 çµæŸâ€”â€”å…¨æ˜¯è®€
+                    Sdo.CCS_BLOCK_UPLOAD -> if (b0 in setOf(0xA0, 0xA4, 0xA3, 0xA2, 0xA1)) null else "bad block upload command 0x${b0.hex(2)}"
+                    Sdo.CS_ABORT -> if (b0 == 0x80) null else "bad abort command"
+                    Sdo.CCS_BLOCK_DOWNLOAD -> when {
+                        b0 == 0xC6 && f.dlc == 8 && calibrationAllows(addr) -> {
+                            val size = (0 until 4).fold(0L) { a, i -> a or (u(4 + i).toLong() shl (8 * i)) }
+                            if (size in 5..MAX_BLOCK_BYTES) null else "block download size $size not allowed"
+                        }
+                        else -> "block download blocked"
+                    }
+                    else -> "unknown RPC type 0x${b0.hex(2)}"
+                }
+            }
+            CanId.SESSION -> if (f.dlc == 1 && u(0) == 0) null else "session frame must be {00}"
+            CanId.HANDSHAKE -> if (f.dlc == 1 && u(0) in setOf(0xD1, 0xC1, 0xB1)) null else "handshake frame must be D1/C1/B1"
+            CanId.SYS -> when {
+                commandAllows(f) -> null // èª¿æ ¡æ¨¡å¼ï¼šæ¯ç¼¸ AFR è®€å–ï¼ˆ62 ç¼¸ åˆ—ï¼‰
+                f.dlc == 1 && u(0) == 0x9A -> null
+                f.dlc == 5 && u(0) == 0x88 && u(1) == 0x00 -> null // ç™»å…¥ï¼›0x88 0x01 æ”¹å¯†ç¢¼ä¸å‡†
+                else -> "0x680 only allows 9A and login (firmware/password commands blocked)"
+            }
+            // åªæ”¾ XTune æ¯æ¬¡é€£ç·šéƒ½é€çš„é‚£ä¸€å¥ï¼ˆStart, node 0ï¼‰ï¼›Stop/Reset ç­‰ NMT ä¸€å¾‹æ“‹
+            CanId.NMT -> if (f.dlc == 2 && u(0) == 0x01 && u(1) == 0x00) null else "NMT only allows Start (01 00)"
+            CanId.HEARTBEAT_APP -> if (f.dlc == 1 && u(0) == 0x05) null else "heartbeat must be {05}"
+            else -> if (commandAllows(f)) null else "CAN ID 0x${f.canId.hex(3)} not allowed"
+        }
+    }
+}
+

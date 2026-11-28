@@ -1,0 +1,1610 @@
+﻿package io.github.xeno_hf.rex
+
+import kotlinx.atomicfu.locks.SynchronizedObject
+import kotlinx.atomicfu.locks.synchronized
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
+import kotlinx.io.files.Path
+import rx.defs.BuiltinDefs
+import rx.defs.ChannelRegistry
+import rx.defs.Loga
+import rx.session.DecodedLayout
+import io.github.xeno_hf.rex.ui.DerivedChannels
+
+import rx.protocol.Frame
+
+import rx.session.LogReplayTransport
+import rx.session.LogaValueSource
+import rx.session.Presets
+import rx.session.Recorder
+import rx.protocol.DashFn
+import rx.session.Session
+import rx.session.SessionListener
+import rx.session.SessionState
+import rx.session.UplinkLink
+import rx.session.WallClock
+import io.github.xeno_hf.rex.Fs.nameWithoutExtension
+import io.github.xeno_hf.rex.res.R
+import io.github.xeno_hf.rex.ui.Strings
+import io.github.xeno_hf.rex.ui.ThemeChoice
+
+/** ä¸€è¼ªå³æ™‚è³‡æ–™ã€‚ */
+class Live(val layout: DecodedLayout, val raw: LongArray, val tNanos: Long, val seq: Long) {
+    fun v(absid: Int): Double? = layout.physical(absid, raw)
+}
+
+/** ç’°å½¢ç·©è¡ï¼šç¤ºæ³¢å™¨ç”¨ï¼ˆæœ€è¿‘ [capacity] è¼ªï¼‰ã€‚ */
+class History(val capacity: Int = 1200) {
+    private val lock = SynchronizedObject()
+    private val t = LongArray(capacity)
+    private val rows = arrayOfNulls<LongArray>(capacity)
+    private var head = 0
+    var size = 0; private set
+
+    fun add(tn: Long, raw: LongArray) = synchronized(lock) {
+        t[head] = tn; rows[head] = raw; head = (head + 1) % capacity
+        if (size < capacity) size++
+    }
+
+    fun clear() = synchronized(lock) { size = 0; head = 0 }
+
+    /** ç”±èˆŠåˆ°æ–°å›žå‚³ (t, raw)ã€‚ */
+    fun snapshot(): List<Pair<Long, LongArray>> = tail(size)
+
+    /** æœ€è¿‘ [n] è¼ªï¼Œç”±èˆŠåˆ°æ–°ã€‚ */
+    fun tail(n: Int): List<Pair<Long, LongArray>> = synchronized(lock) {
+        val m = minOf(n, size)
+        (0 until m).map { k -> val i = (head - m + k + capacity) % capacity; t[i] to rows[i]!! }
+    }
+}
+
+sealed interface Target {
+    data class Ecu(val host: String) : Target
+    /** é«”é©—æ¨¡å¼ï¼šé›¢ç·šé‡æ’­ä½¿ç”¨è€…æä¾›çš„é¨Žä¹˜ç´€éŒ„ã€‚ */
+    data class Demo(val log: Path? = null) : Target
+}
+
+/** æª”æ¡ˆä½ç½®ï¼ˆControlFile å¿«å–ï¼‰ã€‚ */
+private val Platform.controlDir get() = Path(filesDir, "controlfile")
+private val Platform.xmlCache get() = Path(controlDir, "ControlFile_S3.xml")
+/** è§£æžå¾Œçš„ç²¾ç°¡ç‰ˆï¼ˆ[ChannelRegistry.toCompact]ï¼‰ï¼Œå•Ÿå‹•æ™‚å„ªå…ˆè®€ã€‚ */
+private val Platform.compactCache get() = Path(controlDir, "channels.rxdef")
+
+/** é€£ç·šç¶ç¶²è·¯ï¼ˆAndroid å°ˆç”¨ï¼›iOS ä¸é¡¯ç¤ºï¼‰ã€‚ */
+enum class BindMode { AUTO, WIFI, NONE }
+
+/** å…¨ App å–®ä¾‹ç‹€æ…‹ï¼ˆAndroidï¼šApplication æŒæœ‰ï¼›iOSï¼šApp å•Ÿå‹•æ™‚å»ºç«‹ï¼‰ã€‚ */
+/** aRacer ECU å‡ºå» é è¨­å¯†ç¢¼ï¼ˆXTune æ²’å­˜éŽå¯†ç¢¼æ™‚ç”¨çš„å€¼ï¼‰ã€‚ */
+const val DEFAULT_ECU_PASSWORD = 888888
+
+class Repo(val platform: Platform) {
+    val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    private val prefs = platform.kv
+    val secrets get() = platform.secrets
+
+    val registry = MutableStateFlow<ChannelRegistry?>(null)
+    /** ç”¨å…§å»ºå®šç¾©æ™‚ï¼å¹³å°ä»£è™Ÿï¼ˆS3ã€X2â€¦ï¼‰ï¼›ç”¨ä½¿ç”¨è€…åŒ¯å…¥çš„ XML æ™‚ç‚º nullã€‚ */
+    val builtinKey = MutableStateFlow<String?>(null)
+    val registryError = MutableStateFlow<String?>(null)
+    /** å•Ÿå‹•æ™‚æ­£åœ¨è®€å¿«å–çš„å®šç¾©æª”ï¼ˆ7 MB XML è¦å¹¾ç§’ï¼‰ï¼›è®€å®Œå‰ä¸èƒ½é¡¯ç¤ºåŒ¯å…¥é ï¼Œå¦å‰‡åƒæ˜¯ã€Œé‡è£å¾Œè¦é‡åŒ¯ã€ã€‚ */
+    val registryLoading = MutableStateFlow(false)
+    val state = MutableStateFlow<SessionState>(SessionState.Idle)
+    val live = MutableStateFlow<Live?>(null)
+    val target = MutableStateFlow<Target?>(null)
+    val recording = MutableStateFlow<Recorder?>(null)
+    /** æ­£åœ¨éŒ„çš„é‚£ç­†åˆ°ç›®å‰ç‚ºæ­¢çš„æ¨™è¨˜ï¼ˆæ”¶æª”å¾Œå¾ž events.jsonl è®€ï¼‰ã€‚ */
+    val liveMarks = MutableStateFlow<List<Recorder.Mark>>(emptyList())
+    val events = MutableStateFlow<List<String>>(emptyList())
+    /** æœ¬æ¬¡é€£ç·šå‡ºç¾éŽçš„æ•…éšœç¢¼ï¼šåç¨± â†’ é¦–æ¬¡å‡ºç¾æ™‚é–“ã€‚ */
+    val malfSeen = MutableStateFlow<Map<String, Long>>(emptyMap())
+    val history = History()
+    /** æœ€è¿‘å¹€ï¼ˆè¨ºæ–·é ï¼‰ï¼Œåªå­˜ç‰©ä»¶ï¼Œé¡¯ç¤ºæ™‚æ‰æ ¼å¼åŒ–ã€‚ */
+    private val recentFrames = ArrayDeque<Triple<Long, Int, Frame>>()
+    private val framesLock = SynchronizedObject()
+    val tick = MutableStateFlow(0L) // è¨ºæ–·é åˆ·æ–°ç”¨
+
+    /** åˆ†äº«ç”¨å‰¯æœ¬çš„ä½ç½®ï¼›[Platform.cacheDir] åº•ä¸‹ï¼ŒAndroid çš„ FileProvider åªé–‹æ”¾é€™è£¡ã€‚ */
+    val shareDir: Path get() = Path(platform.cacheDir, "share")
+
+    init {
+        // ä¸Šæ¬¡åˆ†äº«ç•™ä¸‹çš„å‰¯æœ¬ï¼ˆå«èˆŠç‰ˆæ”¾åœ¨ filesDir/share çš„ï¼‰åœ¨å•Ÿå‹•æ™‚æ¸…æŽ‰ï¼›åˆ†äº«ç•¶ä¸‹ä¸æ¸…ï¼ŒæŽ¥æ”¶ç«¯å¯èƒ½é‚„åœ¨è®€
+        scope.launch { runCatching { Fs.delete(shareDir); Fs.delete(Path(platform.filesDir, "share")) } }
+    }
+
+    var session: Session? = null; private set
+    private var stateJob: Job? = null
+    private var idleJob: Job? = null
+    private var seq = 0L
+
+    /** é ç•™çš„é«”é©—ç´€éŒ„ä¾†æºï¼›æœ¬ç‰ˆä¸é™„ç¯„ä¾‹ç´€éŒ„ã€‚ */
+    val hasBuiltinDemo: Boolean by lazy { runCatching { platform.builtinDemoLoga() != null }.getOrDefault(false) }
+
+    /** ä½¿ç”¨è€…åŒ¯å…¥çš„é¨Žä¹˜ç´€éŒ„ï¼ˆå¾ž XTune åˆ†äº«æˆ–é¸æª”ï¼‰ï¼Œé«”é©—æ¨¡å¼ç”¨ã€‚ */
+    val demoLogsDir: Path get() = Fs.mkdirs(Path(platform.filesDir, "demo_logs"))
+    val demoLogs = MutableStateFlow(listDemoLogs())
+    private fun listDemoLogs(): List<Path> = Fs.list(demoLogsDir).filter { it.name.endsWith(".loga") }.sortedByDescending { it.name }
+
+    /** ReX è‡ªå·±éŒ„çš„ç´€éŒ„ï¼ˆsessions/<è³‡æ–™å¤¾>/decoded.logaï¼‰ï¼Œé«”é©—æ¨¡å¼å¯ä»¥ç›´æŽ¥é‡æ’­ã€‚ */
+    fun ownRecordings(): List<Path> = Fs.list(sessionsRoot).mapNotNull { d -> Path(d, "decoded.loga").takeIf { Fs.size(it) > 0 && !d.name.startsWith("DEMO") } }
+        .sortedByDescending { it.parent!!.name }
+
+    /** åŒ¯å…¥ä¸€ä»½ logaï¼šå¯ä»¥æ˜¯ XTune åˆ†äº«çš„ zipï¼ˆå…§å«ä¸€å€‹ .logaï¼‰ï¼Œä¹Ÿå¯ä»¥æ˜¯ .loga æœ¬èº«ã€‚ */
+    fun importDemoLog(fileName: String?, bytes: ByteArray, done: (String) -> Unit) = scope.launch(Dispatchers.Default) {
+        val msg = runCatching {
+            val (name, data) = if (bytes.size > 4 && bytes[0] == 'P'.code.toByte() && bytes[1] == 'K'.code.toByte()) {
+                platform.unzipFirst(bytes) { it.endsWith(".loga", true) }?.let { (n, d) -> n.substringAfterLast('/') to d }
+                    ?: error(Strings.get(R.string.err_zip_no_loga))
+            } else {
+                (fileName ?: "ride_${WallClock.nowMs()}.loga") to bytes
+            }
+            require(data.decodeToString(0, minOf(data.size, 64)).contains("aRacer")) { Strings.get(R.string.err_not_loga) }
+            Loga.parse(data) // è§£æžå¾—äº†æ‰æ”¶
+            val safe = name.replace(Regex("[^A-Za-z0-9._-]"), "_").let { if (it.endsWith(".loga", true)) it else "$it.loga" }
+            Fs.writeBytes(Path(demoLogsDir, safe), data)
+            demoLogs.value = listDemoLogs()
+            Strings.get(R.string.demo_added, safe)
+        }.getOrElse { Strings.get(R.string.demo_import_failed, it.message ?: "") }
+        log(msg)
+        done(msg)
+    }
+
+    fun deleteDemoLog(f: Path) { Fs.delete(f); demoLogs.value = listDemoLogs() }
+
+    val sessionsRoot: Path get() = Fs.mkdirs(platform.sessionsRoot)
+
+    // ---------------- è¨­å®š ----------------
+    var host: String
+        get() = prefs.getString("host", "192.168.88.88")!!
+        set(v) = prefs.putString("host", v)
+    var presetId: String
+        get() = prefs.getString("preset", Presets.ALL_CHANNELS.id)!!
+        set(v) = prefs.putString("preset", v)
+    /** ECU ç†±é»žã€‚æœ‰å¡«å°±ç”¨ local-only å‰¯é€£ç·šåŠ å…¥ï¼Œä¸» WiFi ä¿ç•™ä¸Šç¶²ï¼‹åŒæ­¥ã€‚ */
+    var ecuSsid: String
+        get() = prefs.getString("ecuSsid", "")!!
+        set(v) = prefs.putString("ecuSsid", v.trim())
+    var ecuWifiPw: String
+        get() = prefs.getString("ecuWifiPw", "")!!
+        set(v) = prefs.putString("ecuWifiPw", v)
+    var bind: BindMode
+        get() = runCatching { BindMode.valueOf(prefs.getString("bind", "AUTO")!!) }.getOrDefault(BindMode.AUTO)
+        set(v) = prefs.putString("bind", v.name)
+    var keepScreenOn: Boolean
+        get() = prefs.getBoolean("keepScreenOn", true)
+        set(v) = prefs.putBoolean("keepScreenOn", v)
+    /** å¾žæœ€è¿‘ä½¿ç”¨çš„ App æ¸…å–®æ»‘æŽ‰ ReX å¾Œï¼Œæ˜¯å¦ç¹¼çºŒåœ¨èƒŒæ™¯é€£ç·šã€‚é è¨­ä¸ç¹¼çºŒï¼ˆé—œæŽ‰å°±æ˜¯é—œæŽ‰ï¼‰ã€‚ */
+    var runAfterClose: Boolean
+        get() = prefs.getBoolean("runAfterClose", false)
+        set(v) = prefs.putBoolean("runAfterClose", v)
+    /** æ”¶ä¸åˆ°è³‡æ–™å¤šä¹…è‡ªå‹•æ–·ç·šï¼ˆåˆ†é˜ï¼Œ0ï¼ä¸è‡ªå‹•æ–·ï¼‰ã€‚ */
+    var idleStopMinutes: Int
+        get() = prefs.getInt("idleStopMin", 10)
+        set(v) = prefs.putInt("idleStopMin", v)
+
+    // ---------------- å„€è¡¨é¸é …ï¼ˆåŒ XTune è¨­å®šé ï¼‰ ----------------
+    /** é€²éšŽå„€è¡¨è½‰é€Ÿä¸Šé™ï¼š10ã€12ã€16ï¼ˆÃ—1000 rpmï¼ŒXTune GaugeRpmMax 1ï¼2ï¼3ï¼‰ã€‚ */
+    val rpmMax = MutableStateFlow(prefs.getInt("rpmMax", 10).takeIf { it in RPM_MAXES } ?: 10)
+    fun setRpmMax(v: Int) { rpmMax.value = v; prefs.putInt("rpmMax", v) }
+    /** é€²éšŽå„€è¡¨é¡¯ç¤ºæª”ä½ï¼ˆXTune ShowGearNumï¼Œé è¨­é–‹ï¼‰ã€‚ */
+    val showGear = MutableStateFlow(prefs.getBoolean("showGear", true))
+    fun setShowGear(v: Boolean) { showGear.value = v; prefs.putBoolean("showGear", v) }
+    /** é€£ç·šå°±è‡ªå‹•éŒ„è£½ï¼ˆé è¨­é—œï¼‰ã€‚ */
+    val autoRecord = MutableStateFlow(prefs.getBoolean("autoRecord", AUTO_RECORD_DEFAULT))
+    fun setAutoRecord(v: Boolean) { autoRecord.value = v; prefs.putBoolean("autoRecord", v) }
+    /** æ‰‹æ©Ÿ GPSï¼ˆXTuneã€ŒPhone GPSã€ï¼‰ï¼šé–‹äº†æ‰å®šä½ï¼ŒéŒ„è£½æ™‚ loga å¤šå››æ¬„ Phone_GPS_*ã€‚ */
+    val gps get() = platform.gps
+    val gpsEnabled = MutableStateFlow(prefs.getBoolean("gps", true))
+    fun setGpsEnabled(v: Boolean) {
+        gpsEnabled.value = v; prefs.putBoolean("gps", v)
+        if (session != null) platform.onSessionActive(true)
+        if (v && session != null) gps.start() else if (!v) gps.stop()
+    }
+    /** å„€è¡¨æ™‚é€Ÿæ”¹ç”¨æ‰‹æ©Ÿ GPSï¼ˆXTune é»žæ™‚é€Ÿåˆ‡æ›ï¼›ECU è»Šé€Ÿæ²’æŽ¥æˆ–ä¸æº–æ™‚ç”¨ï¼‰ã€‚ */
+    val speedFromGps = MutableStateFlow(prefs.getBoolean("speedFromGps", true))
+    fun setSpeedFromGps(v: Boolean) { speedFromGps.value = v; prefs.putBoolean("speedFromGps", v) }
+    /** åŒæ­¥åˆ°é›»è…¦ï¼šé€£ç·šæ™‚æŠŠè³‡æ–™å³æ™‚è½‰é€åˆ° [uplinkAddr]ï¼ˆhost:portï¼‰ã€‚ */
+    var uplinkEnabled: Boolean
+        get() = prefs.getBoolean("uplink", false)
+        set(v) {
+            // é€£ç·šä¸­åˆ‡æ›è¦é¦¬ä¸Šç”Ÿæ•ˆï¼šé–‹å°±é–‹å§‹é€ã€é—œå°±åœ
+            synchronized(uplinkLock) {
+                if (v == uplinkEnabled) return
+                prefs.putBoolean("uplink", v)
+                replaceUplinkLocked(session)
+            }
+        }
+    var uplinkAddr: String
+        get() = prefs.getString("uplinkAddr", "")!!
+        set(v) = prefs.putString("uplinkAddr", v.trim())
+    var scopeChannels: List<Int>
+        get() = prefs.getString("scope", "26,34,29,1433")!!.split(',').mapNotNull { it.toIntOrNull() }
+        set(v) = prefs.putString("scope", v.joinToString(","))
+
+    // ---------------- å¤–è§€ï¼å„€è¡¨ ----------------
+    val theme = MutableStateFlow(
+        ThemeChoice.parse(prefs.getString("theme", null))
+    )
+    fun setTheme(t: ThemeChoice) { theme.value = t; prefs.putString("theme", t.name) }
+
+    var dashPage: Int
+        get() = prefs.getInt("dashPage", 0)
+        set(v) = prefs.putInt("dashPage", v)
+
+    /** ç›£æŽ§å„€è¡¨çš„é è¨­é€šé“æ ¼ã€‚ */
+    val monitorTiles = MutableStateFlow(intList("monitor", DEFAULT_MONITOR))
+    fun setMonitorTiles(v: List<Int>) { monitorTiles.value = v; prefs.putString("monitor", v.joinToString(",")) }
+
+    /** å„€è¡¨ä¸Šå¯è‡ªé¸çš„æ ¼ï¼škey â†’ absidã€‚ */
+    val slots = MutableStateFlow(DEFAULT_SLOTS.mapValues { (k, d) -> prefs.getInt("slot.$k", d).let { if (it == 124) PhoneGps.SPEED_ID else it } })
+    fun setSlot(key: String, absid: Int) { slots.value = slots.value + (key to absid); prefs.putInt("slot.$key", absid) }
+
+    /** é€²éšŽç›´å‘ï¼ˆraceï¼Œæœ€å¤š 4 æ¢ï¼‰ï¼å·¡èˆªï¼ˆcruiseï¼Œæœ€å¤š 6 æ ¼ï¼‰é¡¯ç¤ºå¹¾æ ¼ï¼›é è¨­æ”¾æ»¿ã€‚ */
+    val slotCount = MutableStateFlow(SLOT_MAX.mapValues { (g, _) -> prefs.getInt("slots.$g", SLOT_MAX[g]!!).coerceIn(1, SLOT_MAX[g]!!) })
+    fun addSlot(group: String) {
+        val n = slotCount.value[group]!!
+        if (n >= SLOT_MAX[group]!!) return
+        slotCount.value = slotCount.value + (group to n + 1); prefs.putInt("slots.$group", n + 1)
+    }
+    /** ç§»é™¤ç¬¬ [index] æ ¼ï¼ˆ1 èµ·ç®—ï¼‰ï¼Œå¾Œé¢çš„å¾€å‰è£œã€‚ */
+    fun removeSlot(group: String, index: Int) {
+        val n = slotCount.value[group]!!
+        if (n <= 1) return
+        for (i in index until n) setSlot("$group$i", slots.value["$group${i + 1}"]!!)
+        slotCount.value = slotCount.value + (group to n - 1); prefs.putInt("slots.$group", n - 1)
+    }
+
+    /** å…©é¡†å¤šåŠŸèƒ½éˆ•çš„åŠŸèƒ½ IDï¼ˆXTune åå¥½éµ MFButton_Aï¼_Bï¼Œé è¨­ 241 ATã€244 TCï¼‰ï¼Œé€²éšŽèˆ‡å·¡èˆªå…±ç”¨ã€‚ */
+    val funButtons = MutableStateFlow(listOf(prefs.getInt("mfb.A", 241), prefs.getInt("mfb.B", 244)))
+    fun setFunButton(i: Int, id: Int) {
+        funButtons.value = funButtons.value.toMutableList().also { it[i] = id }
+        prefs.putInt("mfb.${"AB"[i]}", id)
+    }
+
+    // ---- å„€è¡¨é‹è¡ŒæœŸæŽ§åˆ¶ ----
+    // å°±ç®—æœ‰å¯†ç¢¼ï¼ŒReX ä¹Ÿåªèƒ½æ”¹å„€è¡¨ä¸Šçš„åŠŸèƒ½ï¼ˆMAPï¼ATï¼Pitï¼LCï¼TCï¼EBï¼‰ï¼›
+    // æ²’ç™»å…¥æ™‚ MAPï¼Pitï¼LC èƒ½åˆ‡ï¼Œå…¶ä»–é¡¯ç¤ºã€ŒåŠŸèƒ½é™åˆ¶ã€ï¼›AT è¦å†ç¢ºèªä¸€æ¬¡æ‰é–‹ã€‚
+    private val NO_LOGIN_FUNS = setOf(DashFn.PIT, DashFn.LC)
+
+    /** æŽ§åˆ¶çµæžœã€‚UI ä¾ [outcome] æŒ‘åœ¨åœ°åŒ–å­—ä¸²ï¼Œ[label] æ˜¯åŠŸèƒ½åï¼ˆATã€MAP 2â€¦ï¼‰ã€‚ */
+    data class ControlMsg(val label: String, val outcome: Outcome, val detail: String? = null, val serial: Long = 0) {
+        enum class Outcome { ON, OFF, MAP_OK, NEEDS_LOGIN, NOT_LICENSED, REFUSED, ERROR, NOT_CONNECTED, DEMO, UNVERIFIED }
+    }
+    private var controlSerial = 0L
+    /** æœ€è¿‘ä¸€æ¬¡æŽ§åˆ¶å¯«å…¥çµæžœï¼Œçµ¦ UI é¡¯ç¤º toastï¼ˆnullï¼æ²’æœ‰ï¼‰ã€‚ */
+    val lastControl = MutableStateFlow<ControlMsg?>(null)
+    /** æŽ§åˆ¶å¯«å…¥é€²è¡Œä¸­æ——æ¨™ï¼Œé¿å…é€£é»žé‡å…¥ã€‚ */
+    val controlBusy = MutableStateFlow(false)
+    /** é€™æ¬¡é€£ç·šæœ‰æ²’æœ‰ç™»å…¥æˆåŠŸï¼ˆå„€è¡¨éˆ•é™¤ MAP å¤–éƒ½è¦ï¼‰ã€‚ */
+    val ecuLoggedIn = MutableStateFlow(false)
+    private var loginJob: Job? = null
+    /** å„€è¡¨éˆ•åœ¨ ECU ä¸Šçš„é–‹é—œï¼ˆ[Session.dashSwitch]ï¼‰ï¼›æ²’è®€åˆ°çš„ä¸åœ¨è¡¨è£¡ï¼ŒæŒ‰éˆ•é€€å›žçœ‹å³æ™‚é€šé“ã€‚ */
+    val dashSwitch = MutableStateFlow<Map<DashFn, Boolean>>(emptyMap())
+    private var switchJob: Job? = null
+
+    private fun emit(label: String, o: ControlMsg.Outcome, detail: String? = null) {
+        lastControl.value = ControlMsg(label, o, detail, ++controlSerial)
+        log("Control $label -> $o${detail?.let { " ($it)" } ?: ""}")
+    }
+
+    private fun runControl(label: String, needsLogin: Boolean, onOk: (Session) -> suspend () -> ControlMsg.Outcome, op: suspend (Session) -> Session.WriteResult) {
+        val s = session ?: return emit(label, ControlMsg.Outcome.NOT_CONNECTED)
+        if (target.value is Target.Demo) return emit(label, ControlMsg.Outcome.DEMO)
+        if (needsLogin && !ecuLoggedIn.value) return emit(label, ControlMsg.Outcome.NEEDS_LOGIN)
+        if (controlBusy.value) return
+        controlBusy.value = true
+        scope.launch {
+            try {
+                when (val r = runCatching { op(s) }.getOrElse { Session.WriteResult.Error(it.message ?: "exception") }) {
+                    Session.WriteResult.Ack -> emit(label, onOk(s)())
+                    is Session.WriteResult.Aborted -> when (r.abort.code) {
+                        0x06010001L, 0x06010003L -> emit(label, ControlMsg.Outcome.NEEDS_LOGIN)
+                        0x06010004L -> emit(label, ControlMsg.Outcome.NOT_LICENSED)
+                        else -> emit(label, ControlMsg.Outcome.REFUSED, r.abort.toString())
+                    }
+                    is Session.WriteResult.Error -> emit(label, ControlMsg.Outcome.ERROR, r.reason)
+                    is Session.WriteResult.Unverified -> emit(label, ControlMsg.Outcome.UNVERIFIED, r.platform)
+                }
+            } finally { controlBusy.value = false }
+        }
+    }
+
+    /** åˆ‡ MAP æª”ä½ï¼ˆ1-3ï¼‰ã€‚å…ç™»å…¥ã€‚ */
+    fun setMap(mapNo: Int) = runControl("MAP $mapNo", needsLogin = false, onOk = { { ControlMsg.Outcome.MAP_OK } }) { it.setMap(mapNo) }
+
+    /** æŒ‰å„€è¡¨å¤šåŠŸèƒ½éˆ•ï¼š[on]=null ä¾ ECU ç¾å€¼åè½‰ã€‚çµæžœè®€å›ž ECU å†å ±ã€Œå·²é–‹å•Ÿï¼å·²é—œé–‰ã€ã€‚ */
+    fun pressFun(fn: DashFn, label: String, on: Boolean? = null) = runControl(label, needsLogin = fn !in NO_LOGIN_FUNS,
+        onOk = { s -> { when (s.readDash(fn)) { true -> ControlMsg.Outcome.ON; false -> ControlMsg.Outcome.OFF; null -> ControlMsg.Outcome.ERROR } } },
+    ) { s -> if (fn in ECU_SWITCH_FUNS) xb.calui.Interlock.exclusive { s.setDash(fn, on) } else s.setDash(fn, on) }
+
+    private fun intList(key: String, def: List<Int>): List<Int> =
+        prefs.getString(key, null)?.split(',')?.mapNotNull { it.toIntOrNull() } ?: def
+
+    // ---------------- ControlFile ----------------
+    fun loadRegistry() {
+        val f = platform.xmlCache
+        val c = platform.compactCache
+        if (!Fs.exists(f) && !Fs.exists(c)) { useBuiltin(lastPlatformKey); return }
+        registryLoading.value = true
+        scope.launch(Dispatchers.Default) {
+            try {
+                runCatching {
+                    runCatching { ChannelRegistry.fromCompact(Fs.readText(c)) }.getOrNull()
+                        ?: ChannelRegistry.parse(Fs.readText(f)).also { saveCompact(it) }
+                }
+                    .onSuccess { registry.value = it; builtinKey.value = null; registryError.value = null }
+                    .onFailure { useBuiltin(lastPlatformKey); registryError.value = Strings.get(R.string.err_registry) }
+            } finally { registryLoading.value = false }
+        }
+    }
+
+    /** ä¸Šæ¬¡é€£åˆ°çš„ ECU å¹³å°çš„å®šç¾©ä»£è™Ÿï¼›ä¸‹æ¬¡å•Ÿå‹•ç›´æŽ¥ç”¨å®ƒçš„å…§å»ºå®šç¾©ã€‚ */
+    private var lastPlatformKey: String
+        get() = prefs.getString("builtinDefs", "S3")!!.takeIf(BuiltinDefs::has) ?: "S3"
+        set(v) = prefs.putString("builtinDefs", v)
+
+    /** æ”¹ç”¨ ReX å…§å»ºçš„ç›£æŽ§å®šç¾©ï¼ˆä¸éœ€è¦åŒ¯å…¥ä»»ä½•æª”æ¡ˆï¼‰ã€‚ */
+    fun useBuiltin(key: String) {
+        val k = if (BuiltinDefs.has(key)) key else "S3"
+        registry.value = BuiltinDefs.forKey(k)
+        builtinKey.value = k
+        lastPlatformKey = k
+    }
+
+    /**
+     * é€£ç·šåˆ¤åˆ¥å¹³å°å¾Œæ±ºå®šé »é“è¡¨ã€‚ç”¨å…§å»ºå®šç¾©æ™‚ä¾ ECU å¹³å°æ›åéŒ„ï¼›åŒ¯å…¥çš„ XML ä¸€å¾‹æ²¿ç”¨ã€‚
+     * åéŒ„æ›äº†å°±é‡å»ºæ¬„ä½ã€æ¸…æ­·å²ï¼ŒéŒ„è£½å’ŒåŒæ­¥ä¹Ÿé‡é–‹ï¼Œé¿å…èˆŠæ¬„ä½å°åˆ°æ–°è³‡æ–™ã€‚
+     */
+    private fun tableForPlatform(s: () -> Session?, t: Target, preset: Presets.Preset, p: rx.protocol.EcuPlatform?, current: rx.protocol.ChannelTable): rx.protocol.ChannelTable {
+        val key = builtinKey.value ?: return current
+        val want = p?.controlFile?.takeIf(BuiltinDefs::has) ?: key
+        if (want == key) return current
+        if (recording.value != null) stopRecording()
+        useBuiltin(want)
+        val reg = registry.value!!
+        val table = tableFor(preset, reg)
+        currentLayout = DecodedLayout(reg, table)
+        history.clear(); malfSeen.value = emptyMap(); live.value = null
+        log("Using built-in definitions for ${p?.label ?: want}: ${reg.channels.size} channels")
+        s()?.let { synchronized(uplinkLock) { if (uplink.value != null) replaceUplinkLocked(it, t, table) } }
+        return table
+    }
+
+    private fun saveCompact(reg: ChannelRegistry) {
+        runCatching { Fs.writeText(platform.compactCache, reg.toCompact()) }
+    }
+
+    /** [block] å›žå‚³è»Šè¼›è³‡æ–™ XMLï¼›è§£æžæˆåŠŸå°±å­˜å¿«å–ã€‚ */
+    suspend fun importFrom(block: suspend () -> String) {
+        runCatching {
+            val xml = block()
+            require(xml.contains("<Variables>")) { Strings.get(R.string.err_not_controlfile) }
+            withContext(Dispatchers.Default) { ChannelRegistry.parse(xml).also { Fs.writeText(platform.xmlCache, xml); saveCompact(it) } }
+        }
+            .onSuccess { registry.value = it; builtinKey.value = null; registryError.value = null; log("Vehicle data imported: ${it.channels.size} channels") }
+            .onFailure { registryError.value = it.message ?: it::class.simpleName }
+    }
+
+    /** ä½¿ç”¨è€…é¸çš„æª”æ¡ˆï¼ˆControlFile XMLï¼‰ã€‚ */
+    suspend fun importControlFile(bytes: ByteArray) = importFrom { platform.controlFileFromBytes(bytes) }
+
+    /** åˆªæŽ‰åŒ¯å…¥çš„å®šç¾©æª”ï¼Œæ”¹å›žå…§å»ºå®šç¾©ã€‚ */
+    fun clearRegistry() {
+        Fs.delete(platform.xmlCache); Fs.delete(platform.compactCache)
+        registryError.value = null
+        useBuiltin(lastPlatformKey)
+    }
+
+    // ---------------- é »é“çµ„ ----------------
+    /** ä½¿ç”¨è€…è‡ªè¨‚çš„é »é“çµ„ï¼ˆå…§å»ºåªæœ‰ã€Œå…¨éƒ¨ã€ï¼‰ã€‚å­˜æˆä¸€è¡Œä¸€çµ„ï¼šid|åç¨±|absid,absidâ€¦ */
+    val customPresets = MutableStateFlow(loadPresets())
+
+    private fun loadPresets(): List<Presets.Preset> =
+        prefs.getString("customPresets", "")!!.lines().mapNotNull { l ->
+            val p = l.split('|')
+            if (p.size < 3) null else Presets.Preset(p[0], p[1], "", p[2].split(',').mapNotNull { it.toIntOrNull() })
+        }
+
+    private fun savePresets(v: List<Presets.Preset>) {
+        customPresets.value = v
+        prefs.putString("customPresets", v.joinToString("\n") { "${it.id}|${it.title.replace('|', ' ').replace('\n', ' ')}|${it.absids.joinToString(",")}" })
+    }
+
+    fun upsertPreset(p: Presets.Preset) {
+        val l = customPresets.value
+        savePresets(if (l.any { it.id == p.id }) l.map { if (it.id == p.id) p else it } else l + p)
+    }
+
+    fun deletePreset(id: String) {
+        savePresets(customPresets.value.filter { it.id != id })
+        if (presetId == id) presetId = Presets.ALL_CHANNELS.id
+    }
+
+    val allPresets: List<Presets.Preset> get() = listOf(Presets.ALL_CHANNELS) + customPresets.value
+    fun currentPreset(): Presets.Preset = allPresets.firstOrNull { it.id == presetId } ?: Presets.ALL_CHANNELS
+
+    // ---------------- é€£ç·š ----------------
+    private val listener = object : SessionListener {
+        override fun onFrame(tNanos: Long, dir: Int, frame: Frame) {
+            synchronized(framesLock) {
+                recentFrames.addLast(Triple(tNanos, dir, frame))
+                while (recentFrames.size > 60) recentFrames.removeFirst()
+            }
+        }
+
+        override fun onRound(tNanos: Long, raw: LongArray) {
+            val layout = currentLayout ?: return
+            history.add(tNanos, raw)
+            live.value = Live(layout, raw, tNanos, ++seq)
+            val active = layout.activeMalfunctions(raw)
+            if (active.isNotEmpty()) {
+                val m = malfSeen.value
+                val add = active.filter { it.name !in m }
+                if (add.isNotEmpty()) malfSeen.value = m + add.associate { it.name to WallClock.nowMs() }
+            }
+            if (seq % 8 == 0L) tick.value = seq
+        }
+
+        override fun onEvent(tNanos: Long, text: String) = log(text)
+
+        override fun onTableChanged(table: rx.protocol.ChannelTable) {
+            // Session å…ˆæŠŠ table æ›æˆé€™å€‹ç‰©ä»¶å†é€šçŸ¥ï¼šä¸æ˜¯ç›®å‰é€£ç·šçš„è¡¨ï¼èˆŠé€£ç·šé²ä¾†çš„é€šçŸ¥ï¼Œä¸ç†
+            if (session?.table !== table) return
+            val reg = registry.value ?: return
+            currentLayout = DecodedLayout(reg, table)
+            history.clear(); live.value = null
+            synchronized(uplinkLock) { if (uplink.value != null) replaceUplinkLocked(session, table = table) }
+        }
+    }
+
+    // ---------------- åŠŸèƒ½å°ˆé çš„å³æ™‚è®Šæ•¸ ----------------
+    /** é€™æ¬¡é€£ç·šç‚ºåŠŸèƒ½å°ˆé åŠ é€²é »é“è¡¨çš„è®Šæ•¸ï¼ˆåªåŠ ä¸æ¸›ï¼›æŒ‰ä¸­æ–·é€£ç·šå†é€£å°±å›žåˆ°ä½¿ç”¨è€…çš„é »é“çµ„ï¼‰ã€‚ */
+    /** ç‚ºäº†æ›é »é“è¡¨åœæŽ‰çš„éŒ„è£½ï¼šä¸²æµæ¢å¾©å¾ŒæŽ¥è‘—éŒ„ï¼ˆæ–°çš„ä¸€ä»½ï¼‰ã€‚ */
+    private var resumeRecording = false
+
+    /**
+     * åŠŸèƒ½å°ˆé è¦çœ‹ [vars]ï¼ˆabsidï¼‰ã€‚ç›®å‰é »é“è¡¨æ²’æœ‰çš„ã€åéŒ„è£¡æœ‰çš„å°±åŠ é€²åŽ»ï¼Œä¸²æµä¸­æ›è¡¨ï¼ˆECU é‡å¯«é »é“è¡¨ç´„ 1 ç§’ï¼‰ã€‚
+     * æ›è¡¨æœƒè®“éŒ„è£½åˆ†æˆå…©ä»½ï¼ˆæ¬„ä½ä¸åŒä¸èƒ½æŽ¥åœ¨åŒä¸€ä»½ï¼‰ã€‚é é¢é—œæŽ‰ä¸ç§»é™¤ï¼Œå…å¾—æ¯é–‹ä¸€é å°±é‡å¯«ä¸€æ¬¡ã€‚
+     */
+    fun calWatch(vars: List<Int>) {
+        val s = session ?: return
+        val reg = registry.value ?: return
+        if (target.value !is Target.Ecu) return
+        // è·Ÿã€ŒæŽ¥ä¸‹ä¾†è¦ç”¨çš„é »é“è¡¨ã€æ¯”ï¼ˆé‚„æ²’ç”Ÿæ•ˆçš„è«‹æ±‚ä¹Ÿç®—ï¼‰ï¼Œé‡é€£å¾Œè¡¨è¢«é‡è¨­ä¹Ÿæœƒå†åŠ å›žä¾†
+        val have = s.requestedTable.entries.map { it.absid }.toSet()
+        val add = vars.filter { it !in have && reg.values[it] != null }.distinct()
+        if (add.isEmpty()) return
+        if (s.requestedTable.entries.size >= rx.protocol.ChannelTable.MAX_ENTRIES) { log("Feature page: no room in the channel table for ${add.joinToString()}"); return }
+        if (recording.value != null) { resumeRecording = true; stopRecording() }
+        val took = s.requestMoreChannels(add.map { rx.protocol.ChannelTable.Entry(it, reg.values[it]!!.cellSize) }).map { it.absid }
+        if (took.size < add.size) log("Feature page: no room in the channel table for ${(add - took.toSet()).joinToString()}")
+        if (took.isNotEmpty()) log("Feature page: adding ${took.size} channels (${took.joinToString()})")
+    }
+
+    var currentLayout: DecodedLayout? = null; private set
+
+    fun recentFrames(): List<Triple<Long, Int, Frame>> = synchronized(framesLock) { recentFrames.toList() }
+
+    fun log(text: String) {
+        val ts = WallClock.format(WallClock.nowMs(), "HH:mm:ss")
+        events.value = (events.value + "$ts  $text").takeLast(300)
+    }
+
+    fun connect(t: Target) {
+        val reg = registry.value ?: return
+        scope.launch { lifecycle.withLock {
+            disconnectInternal()
+            val preset = currentPreset()
+            val table = tableFor(preset, reg)
+            val layout = DecodedLayout(reg, table)
+            currentLayout = layout
+            history.clear(); malfSeen.value = emptyMap(); live.value = null
+            val connector: suspend () -> rx.session.Transport = when (t) {
+                is Target.Ecu -> ({ platform.connectEcu(t.host) })
+                is Target.Demo -> {
+                    val loga = withContext(Dispatchers.Default) {
+                        Loga.parse(t.log?.let(Fs::readBytes) ?: platform.builtinDemoLoga() ?: error("no demo log"))
+                    }
+                    val src = LogaValueSource(loga, reg)
+                    ({ LogReplayTransport(scope, src) })
+                }
+            }
+            // å¯†ç¢¼ç•™ç©ºï¼ç”¨ aRacer å‡ºå» é è¨­ 888888
+            val pw = if (t is Target.Demo) DEFAULT_ECU_PASSWORD else secrets.get()?.trim()?.toIntOrNull() ?: DEFAULT_ECU_PASSWORD
+            var created: Session? = null
+            val s = Session(connector, table, pw, scope, nanoTime = platform::elapsedNanos,
+                tableFor = if (t is Target.Ecu) ({ p -> tableForPlatform({ created }, t, preset, p, created?.table ?: table) }) else null,
+                dashSwitches = if (t is Target.Ecu) ECU_SWITCH_FUNS else emptySet())
+            created = s
+            s.addListener(listener)
+            synchronized(uplinkLock) {
+                session = s
+                target.value = t
+                if (uplinkEnabled) startUplink(s, t, table)
+            }
+            loginJob = scope.launch { s.loggedIn.collect { ecuLoggedIn.value = it } }
+            switchJob = scope.launch { s.dashSwitch.collect { dashSwitch.value = it } }
+            stateJob = scope.launch {
+                s.state.collectLatest {
+                    state.value = it
+                    // é€£ä¸Šè»Šï¼ˆä¸å«é«”é©—æ¨¡å¼ï¼‰å°±è‡ªå‹•é–‹å§‹éŒ„ï¼›é‡é€£æ™‚æ²¿ç”¨åŒä¸€ä»½éŒ„è£½
+                    if (it == SessionState.Streaming && (autoRecord.value || resumeRecording) && t !is Target.Demo && recording.value == null) { resumeRecording = false; startRecording() }
+                }
+            }
+            idleJob = scope.launch { autoStopWhenIdle(s) }
+            log("Connect ${if (t is Target.Ecu) t.host else "demo"}; group ${preset.title}: ${table.entries.size} ch")
+            s.start()
+            if (gpsEnabled.value) gps.start()
+            platform.onSessionActive(true)
+        } }
+    }
+
+    fun disconnect() = scope.launch { lifecycle.withLock { disconnectInternal(); platform.onSessionActive(false) } }
+
+    /** é€£ç·šèˆ‡æ–·ç·šæ•´æ®µä¸€æ¬¡ä¸€å€‹ï¼šèˆŠçš„æ‹†å®Œï¼ˆå«ç­‰åŒæ­¥é—œæŽ‰ï¼‰æ‰è£æ–°çš„ï¼Œæ‹†åˆ°ä¸€åŠä¸æœƒåŽ»æ¸…åˆ°æ–°é€£ç·šçš„ç‹€æ…‹ã€‚ */
+    private val lifecycle = kotlinx.coroutines.sync.Mutex()
+
+    /** æ”¶ä¸åˆ°è³‡æ–™ï¼ˆç†„ç«ã€é›¢è»Šï¼‰è¶…éŽ [idleStopMinutes] åˆ†é˜å°±è‡ªå·±æ–·ç·šï¼Œä¸åœ¨èƒŒæ™¯ä¸€ç›´é‡é€£ã€‚ */
+    private suspend fun autoStopWhenIdle(s: Session) {
+        var lastData = platform.elapsedNanos() / 1_000_000
+        while (true) {
+            kotlinx.coroutines.delay(5_000)
+            if (session !== s) return
+            val now = platform.elapsedNanos() / 1_000_000
+            if (state.value == SessionState.Streaming) lastData = now
+            val limit = idleStopMinutes
+            if (limit > 0 && now - lastData > limit * 60_000L) {
+                log("No data for $limit min, disconnecting")
+                disconnect()
+                return
+            }
+        }
+    }
+
+    private suspend fun disconnectInternal() {
+        idleJob?.cancel(); idleJob = null
+        resumeRecording = false
+        stopRecording()
+        platform.releaseEcuAp()
+        // å…ˆåœ¨éŽ–å…§æŠŠé€£ç·šå’ŒåŒæ­¥æ•´å€‹æ‹†ä¸‹ä¾†ï¼Œä¹‹å¾Œçš„é–‹é—œï¼æ›è¡¨å°±çœ‹ä¸åˆ°é€™å€‹é€£ç·šã€ä¸æœƒå†é–‹æ–°çš„åŒæ­¥
+        val (s, u) = synchronized(uplinkLock) {
+            val pair = session to uplink.value
+            pair.second?.let { pair.first?.removeListener(it) }
+            uplink.value = null
+            session = null
+            pair
+        }
+        u?.close()
+        s?.let { it.stop(); it.removeListener(listener) }
+        gps.stop()
+        stateJob?.cancel(); stateJob = null
+        loginJob?.cancel(); loginJob = null; ecuLoggedIn.value = false
+        switchJob?.cancel(); switchJob = null; dashSwitch.value = emptyMap()
+        state.value = SessionState.Idle
+        target.value = null
+    }
+
+    /** ç›®å‰ç”¨çš„è»Šä¸Šç†±é»žï¼ˆé¡¯ç¤ºç”¨ï¼‰ã€‚ */
+    val ecuAp get() = platform.ecuAp
+
+    // ---------------- åˆ†èº«é¡å°„ ----------------
+    val uplink = MutableStateFlow<UplinkLink?>(null)
+
+    /** é–‹é—œã€é€£ç·šã€æ–·ç·šã€æ›è¡¨éƒ½åœ¨é€™æŠŠéŽ–ä¸‹æ”¹ sessionï¼uplinkï¼Œé¿å…äº’ç›¸è“‹æŽ‰ï¼ˆä¾‹å¦‚é—œæŽ‰åŒæ­¥æ™‚å‰›å¥½é€£ä¸Šï¼Œåˆé–‹äº†æ–°çš„ï¼‰ã€‚ */
+    private val uplinkLock = SynchronizedObject()
+
+    /** æ‹¿æŽ‰ä¸¦é—œæŽ‰ç›®å‰çš„åŒæ­¥ï¼›åŒæ­¥é–‹è‘—ã€è€Œä¸” [s] ä»æ˜¯ç›®å‰çš„é€£ç·šæ‰é–‹æ–°çš„ã€‚å‘¼å«è€…è¦æŒæœ‰ [uplinkLock]ã€‚ */
+    private fun replaceUplinkLocked(s: Session?, t: Target? = target.value, table: rx.protocol.ChannelTable? = s?.table) {
+        if (s == null || s !== session) return
+        uplink.value?.let { u -> s.removeListener(u); uplink.value = null; scope.launch { u.close() } }
+        if (uplinkEnabled && t != null && table != null) startUplink(s, t, table)
+    }
+
+    private fun startUplink(s: Session, t: Target, table: rx.protocol.ChannelTable) {
+        // åªèµ°é…å°éŽçš„åŠ å¯†é€£ç·šï¼›æ²’é…å°ï¼ˆæˆ–è®€ä¸åˆ°é…å°è³‡æ–™ï¼‰å°±ä¸é€ï¼Œä¸é€€å›žèˆŠçš„æ˜Žæ–‡ä¸²æµ
+        val pc = syncComputer.value ?: run { log("Live sync off: pair with XenoBrex first"); return }
+        val host = uplinkAddr.substringBeforeLast(':')
+        val port = uplinkAddr.substringAfterLast(':').toIntOrNull() ?: UPLINK_PORT
+        val id = WallClock.format(WallClock.nowMs(), "yyyyMMdd_HHmmss") + "_" + platform.deviceName.replace(' ', '_')
+        val info = mapOf(
+            "ECU SN" to (if (t is Target.Demo) "REPLAY" else ""), "Table ID" to "", "Product ID" to "",
+            "rx.version" to platform.appVersion, "rx.target" to t.toString(), "rx.preset" to presetId,
+            "rx.device" to platform.deviceName, "rx.defs" to (builtinKey.value ?: ""),
+            // åŒ¯å…¥çš„å®šç¾©æª”æ²’æœ‰å¹³å°ä»£è™Ÿï¼šçµ¦åºè™Ÿï¼ŒXB ç”¨å®ƒå°è‡ªå·±çš„å®šç¾©æª”
+            "rx.defs_serial" to (registry.value?.serial ?: ""),
+        )
+        val u = platform.startUplink(host, port, { rx.session.uplinkHello(id, table, info) }, pc, syncMe) ?: return
+        s.addListener(u)
+        uplink.value = u
+        log("Sync -> $host:$port (id $id, paired with ${pc.name})")
+    }
+
+    // ---------------- è·Ÿ XB åŒæ­¥ï¼ˆé…å°ã€ä¸Šå‚³éŒ„è£½ã€æ²¹åœ–å®šç¾©åŒ…ï¼‰ ----------------
+    /** é€™æ”¯æ‰‹æ©Ÿçš„åŒæ­¥èº«åˆ†ï¼šid ç¬¬ä¸€æ¬¡ç”¨æ™‚äº‚æ•¸ç”¢ç”Ÿã€‚ */
+    val syncMe: SyncMe
+        get() {
+            val id = prefs.getString("syncId", null) ?: kotlin.random.Random.nextBytes(12).joinToString("") { (it.toInt() and 0xFF).toString(16).padStart(2, '0') }
+                .also { prefs.putString("syncId", it) }
+            return SyncMe(id, platform.deviceName)
+        }
+
+    /** é…å°éŽçš„ XBï¼›token å­˜åœ¨ [secrets] çš„ syncTokenã€‚ */
+    val syncComputer = MutableStateFlow(loadComputer())
+
+    private fun loadComputer(): SyncComputer? {
+        val idName = prefs.getString("syncComputer", null) ?: return null
+        val tok = secrets.get(SYNC_TOKEN_SLOT)?.takeIf { it.length == 64 } ?: return null
+        return SyncComputer(idName.substringBefore('|'), idName.substringAfter('|'),
+            ByteArray(32) { tok.substring(2 * it, 2 * it + 2).toInt(16).toByte() })
+    }
+
+    private fun syncHostPort(): Pair<String, Int> =
+        uplinkAddr.substringBeforeLast(':').ifEmpty { uplinkAddr } to (uplinkAddr.substringAfterLast(':', "").toIntOrNull() ?: UPLINK_PORT)
+
+    /** ç”¨ XB ç•«é¢ä¸Šçš„é…å°ç¢¼é…å°ã€‚æˆåŠŸå›ž nullï¼Œå¤±æ•—å›žåŽŸå› ï¼ˆçµ¦ç•«é¢é¡¯ç¤ºï¼‰ã€‚ */
+    suspend fun pairWithComputer(code: String): String? {
+        val (host, port) = syncHostPort()
+        return try {
+            val pc = platform.syncPair(host, port, syncMe, code)
+            prefs.putString("syncComputer", "${pc.id}|${pc.name}")
+            secrets.put(pc.token.joinToString("") { (it.toInt() and 0xFF).toString(16).padStart(2, '0') }, SYNC_TOKEN_SLOT)
+            syncComputer.value = pc
+            log("Paired with ${pc.name} ($host:$port)")
+            restartUplink()
+            null
+        } catch (e: SyncRefusedException) {
+            e.reason
+        } catch (e: Exception) {
+            e.message ?: e::class.simpleName ?: "error"
+        }
+    }
+
+    fun unpairComputer() {
+        prefs.putString("syncComputer", null); secrets.put(null, SYNC_TOKEN_SLOT)
+        syncComputer.value = null
+        restartUplink()
+    }
+
+    /** é€£ç·šä¸­çš„åŒæ­¥æ›æˆæ–°çš„è¨­å®šï¼ˆé…å°ã€å–æ¶ˆé…å°å¾Œï¼‰ã€‚ */
+    private fun restartUplink() = synchronized(uplinkLock) { replaceUplinkLocked(session) }
+
+    sealed interface SyncStatus {
+        object Idle : SyncStatus
+        class Running(val done: Int, val total: Int) : SyncStatus
+        class Done(val outcome: SyncOutcome, val defsSaved: Boolean, val tunePackSaved: Boolean = false) : SyncStatus
+        class Failed(val reason: String) : SyncStatus
+    }
+    val syncStatus = MutableStateFlow<SyncStatus>(SyncStatus.Idle)
+
+    /** è·Ÿ XB åŒæ­¥ä¸€æ¬¡ï¼šä¸Šå‚³ XB é‚„æ²’æœ‰çš„éŒ„è£½ï¼ˆæ‰“åŒ…æˆ .xblï¼‰ï¼Œé †ä¾¿æ‹¿æ²¹åœ–å®šç¾©åŒ…ã€‚ */
+    fun syncNow() {
+        val pc = syncComputer.value ?: return
+        if (syncStatus.value is SyncStatus.Running) return
+        syncStatus.value = SyncStatus.Running(0, 0)
+        scope.launch {
+            val (host, port) = syncHostPort()
+            val busy = recording.value?.dir?.name
+            val rides = SessionDir.list(sessionsRoot).map { it.dir.name }.filter { it != busy && !it.startsWith("DEMO") }
+            val work = Path(platform.cacheDir, "sync")
+            syncStatus.value = try {
+                val out = platform.syncNow(host, port, syncMe, pc, rides, { name ->
+                    runCatching {
+                        val f = Path(work, "$name.xbl")
+                        rx.session.XblPack.pack(Path(sessionsRoot, name), f, Path(work, "stage_$name"), rx.session.ShareExport.Mode.DIAGNOSTIC, "ReX ${platform.appVersion}")
+                        f
+                    }.getOrNull()
+                }, mapDefsRequest(), tunePackRequest()) { done, total -> syncStatus.value = SyncStatus.Running(done, total) }
+                val saved = out.defs?.let { saveMapDefs(it.encodeToByteArray()) == null } == true
+                val tpErr = out.tunePack?.let { tuning.savePack(it) }
+                log("Synced with ${pc.name}: ${out.uploaded.size} uploaded, ${out.alreadyThere} already there, ${out.failed.size} failed" +
+                    (out.defsError?.let { "; map definitions: $it" } ?: if (saved) "; map definitions updated" else "") +
+                    (out.tunePackError?.let { "; tune pack: $it" } ?: tpErr?.let { "; tune pack not saved: $it" } ?: if (out.tunePack != null) "; tune pack updated" else ""))
+                SyncStatus.Done(out, saved, out.tunePack != null && tpErr == null)
+            } catch (e: SyncRefusedException) {
+                SyncStatus.Failed(e.reason)
+            } catch (e: Exception) {
+                SyncStatus.Failed(e.message ?: e::class.simpleName ?: "error")
+            } finally {
+                runCatching { Fs.delete(work) }
+            }
+        }
+    }
+
+    /** è¦å“ªå€‹åž‹è™Ÿçš„å®šç¾©åŒ…ï¼šé€™æ¬¡ï¼ˆæˆ–ä¸Šæ¬¡ï¼‰é€£ç·šè®€åˆ°çš„ ECU åž‹è™Ÿï¼›éƒ½æ²’æœ‰å°±ç…§ç›®å‰ç”¨çš„å®šç¾©æª”å¹³å°ã€ä¸ç¯©ç‰ˆæœ¬ã€‚ */
+    private fun mapDefsRequest(): Map<String, String> {
+        val v = prefs.getString("lastVehicle", null)?.split('|')
+        return if (v != null && v.size >= 3 && v[0].isNotEmpty()) mapOf("map_type" to v[0], "c" to v[1], "table_id" to v[2])
+        else mapOf("platform" to (builtinKey.value ?: "S3"))
+    }
+
+    /** è¦å“ªå°è»Šçš„èª¿æ ¡åŒ…ï¼šé€™æ¬¡ï¼ˆæˆ–ä¸Šæ¬¡ï¼‰é€£ç·šè®€åˆ°çš„ ECU åž‹è™Ÿï¼›æ²’è®€éŽå°±ä¸è¦ã€‚ */
+    private fun tunePackRequest(): Map<String, String>? {
+        val v = prefs.getString("lastVehicle", null)?.split('|') ?: return null
+        return if (v.size >= 3 && v[0].isNotEmpty() && v[2].isNotEmpty()) mapOf("map_type" to v[0], "c" to v[1], "table_id" to v[2]) else null
+    }
+
+    /** å³æ™‚èª¿æ ¡ï¼ˆ1.0ï¼‰ã€‚ */
+    val tuning = Tuning(this, scope)
+
+    // ---------------- æ²¹åœ–é ï¼ˆåªçœ‹ä¸æ”¹ï¼‰ ----------------
+    private val mapDefsDir: Path get() = Path(platform.filesDir, "mapdefs")
+
+    /** å­˜è‘—çš„æ²¹åœ–å®šç¾©åŒ…ï¼šå¹³å°ä»£è™Ÿï¼ˆS3ã€X2â€¦ï¼‰â†’ å®šç¾©ã€‚ */
+    val mapDefs = MutableStateFlow<Map<String, rx.session.MapDefs>>(emptyMap())
+
+    init {
+        scope.launch {
+            mapDefs.value = Fs.list(mapDefsDir).filter { it.name.endsWith(".json") }.mapNotNull { f ->
+                runCatching { rx.session.MapDefs.parse(Fs.readText(f)) }.getOrNull()?.let { it.platform to it }
+            }.toMap()
+        }
+    }
+
+    /** æ”¶ä¸‹ä¸€ä»½å®šç¾©åŒ…ï¼ˆXB åŒæ­¥ä¾†çš„æˆ–ä½¿ç”¨è€…é¸çš„æª”ï¼‰ã€‚æˆåŠŸå›ž nullï¼Œå¦å‰‡å›žåŽŸå› ã€‚ */
+    fun saveMapDefs(bytes: ByteArray): String? {
+        val d = try { rx.session.MapDefs.parse(bytes.decodeToString()) } catch (e: Exception) { return e.message ?: "invalid" }
+        if (d.platform.isBlank() || d.platform.any { !it.isLetterOrDigit() && it != '_' }) return "invalid platform"
+        Fs.writeBytes(Path(mapDefsDir, "${d.platform}.json"), bytes)
+        mapDefs.value = mapDefs.value + (d.platform to d)
+        log("Map definitions: ${d.tables.size} tables for ${d.mapType.ifEmpty { d.platform }} C${d.c ?: "*"} (${d.app})")
+        return null
+    }
+
+    /** ç›®å‰é€™å° ECUï¼ˆæ²’é€£å°±ç”¨ç›®å‰çš„å®šç¾©æª”å¹³å°ï¼‰ç”¨çš„æ²¹åœ–å®šç¾©ã€‚ */
+    fun currentMapDefs(): rx.session.MapDefs? {
+        val key = session?.platform?.value?.controlFile ?: builtinKey.value ?: return mapDefs.value.values.firstOrNull()
+        return mapDefs.value[key]
+    }
+
+    /** å¾ž ECU è®€ä¸€å¼µè¡¨çš„æ¯ä¸€åˆ—ï¼ˆåŽŸå§‹å€¼ï¼‰ï¼›è®€ä¸åˆ°å›ž null å’ŒåŽŸå› ã€‚ */
+    suspend fun readMapRows(id: Int, rows: Int, cols: Int, bytes: Int): Result<List<LongArray>> {
+        val s = session ?: return Result.failure(IllegalStateException("not connected"))
+        val out = ArrayList<LongArray>(rows)
+        for (r in 0 until rows) {
+            val d = s.readObject(0x3000 + id, r, block = cols * bytes > 4).getOrElse { return Result.failure(it) }.first
+            out += rx.session.MapDefs.decodeRow(d, cols, bytes) ?: return Result.failure(IllegalStateException("row $r: ${d.size} bytes, expected ${cols * bytes}"))
+        }
+        return Result.success(out)
+    }
+
+    // ---------------- éŒ„è£½ ----------------
+    /** é€™æ¬¡é€£ç·šè®€åˆ°çš„è»Šå­åž‹è™Ÿï¼ˆè»Šç¨®ä»£ç¢¼ã€Vï¼Cï¼Aï¼‰ï¼›æ›é€£ç·šå°±é‡è®€ã€‚ */
+    private var vehicleInfo: Map<String, String>? = null
+    private var vehicleInfoFor: Pair<Session, Long>? = null
+    private var startingRecording = false
+
+    /**
+     * è®€ ECU çš„åž‹è™Ÿï¼š0x1018 sub 6ï¼8ï¼9ï¼Vï¼Cï¼Aï¼Œè¡¨ 1001ï¼è»Šç¨®ä»£ç¢¼ï¼ˆä¾‹ 05_18_10_01ï¼‰ã€‚å”¯è®€ï¼Œæ¯æ¬¡é€£ç·šåªè®€ä¸€æ¬¡ï¼Œ
+     * å¸¶é€² loga è¡¨é ­çš„ Table ID èˆ‡ .xbl çš„è»Šå­åž‹è™Ÿã€‚è®€ä¸åˆ°å°±ç©ºè‘—ï¼Œä¸å½±éŸ¿éŒ„è£½ã€‚
+     */
+    /** èª¿æ ¡ç”¨ï¼šé€™æ¢é€£ç·šè®€åˆ°çš„åž‹è™Ÿï¼ˆåŒ [readVehicle]ï¼Œè®€éŽå°±ä¸å†è®€ï¼‰ã€‚ */
+    /** é€™æ¢é€£ç·šä¸Š ECU çš„åž‹è™Ÿã€‚[fresh]ï¼ä¸ç”¨å¿«å–ã€ä¸€å®šé‡è®€ï¼ˆé–‹å§‹èª¿æ ¡æ™‚ï¼‰ã€‚ */
+    internal suspend fun vehicleOf(s: Session, fresh: Boolean = false): Map<String, String> = readVehicle(s, fresh)
+
+    private suspend fun readVehicle(s: Session, fresh: Boolean = false): Map<String, String> {
+        // å¿«å–ç¶é€£ç·šä»£è™Ÿï¼šSession ç‰©ä»¶æœƒè·¨å¥½å¹¾æ¢ TCP é€£ç·šï¼Œé‡é€£å¾Œå¯èƒ½æ˜¯å¦ä¸€å° ECU
+        if (!fresh && vehicleInfoFor?.let { it.first === s && it.second == s.generation } == true) vehicleInfo?.let { return it }
+        val gen = s.generation
+        val out = LinkedHashMap<String, String>()
+        kotlinx.coroutines.withTimeoutOrNull(5_000) { s.loggedIn.first { it } }
+        for ((sub, key) in listOf(6 to rx.session.XblPack.INFO_V, 8 to rx.session.XblPack.INFO_C, 9 to rx.session.XblPack.INFO_A)) {
+            s.readObject(0x1018, sub, block = false).getOrNull()?.first?.takeIf { it.isNotEmpty() }?.let { d ->
+                out[key] = ((d[0].toInt() and 0xFF) or (if (d.size > 1) (d[1].toInt() and 0xFF) shl 8 else 0)).toString()
+            }
+        }
+        s.readObject(0x3000 + 1001, 0, block = false).getOrNull()?.first?.takeIf { it.size == 4 }?.let { d ->
+            val v = (0 until 4).fold(0L) { a, i -> a or ((d[i].toLong() and 0xFF) shl (8 * i)) }
+            out["Table ID"] = rx.session.XblPack.tableIdText(v)
+        }
+        log("ECU model: ${out["Table ID"] ?: "vehicle code not read"}, V${out[rx.session.XblPack.INFO_V] ?: "?"} C${out[rx.session.XblPack.INFO_C] ?: "?"}")
+        vehicleInfo = out; vehicleInfoFor = s to gen
+        // åŒæ­¥æ™‚è·Ÿ XB è¦é€™å€‹åž‹è™Ÿçš„æ²¹åœ–å®šç¾©åŒ…
+        val mapType = s.platform.value?.let(rx.session.XblPack::mapType)
+        if (mapType != null && out["Table ID"] != null) prefs.putString("lastVehicle", "$mapType|${out[rx.session.XblPack.INFO_C] ?: ""}|${out["Table ID"]}")
+        return out
+    }
+
+    /** é–‹å§‹éŒ„è£½ã€‚å¯¦è»Šå…ˆè®€åž‹è™Ÿï¼ˆç´„ä¸€ç§’å…§ï¼‰å†é–‹æª”ï¼›é«”é©—æ¨¡å¼ä¸è®€ã€‚ */
+    fun startRecording() {
+        val s = session ?: return
+        if (recording.value != null || startingRecording) return
+        startingRecording = true
+        scope.launch {
+            try {
+                val vehicle = if (target.value is Target.Demo) emptyMap() else readVehicle(s)
+                if (session === s) startRecordingNow(s, vehicle)
+            } finally { startingRecording = false }
+        }
+    }
+
+    private fun startRecordingNow(s: Session, vehicle: Map<String, String>) {
+        val layout = currentLayout ?: return
+        if (recording.value != null) return
+        val label = if (target.value is Target.Demo) "DEMO" else "ECU"
+        val dir = Recorder.newSessionDir(sessionsRoot, label)
+        val info = mapOf(
+            "ECU SN" to (if (label == "DEMO") "REPLAY" else ""),
+            "Table ID" to (vehicle["Table ID"] ?: ""), "Product ID" to "",
+        ) + vehicle.filterKeys { it != "Table ID" } + mapOf(
+            "rx.version" to platform.appVersion,
+            "rx.target" to (target.value?.toString() ?: ""),
+            "rx.preset" to presetId,
+            "rx.device" to platform.deviceName,
+            "rx.node" to s.node.toString(),
+        )
+        val rec = Recorder(dir, layout, info,
+            extras = (if (gpsEnabled.value) gps.logColumns() else emptyList()) + powerColumns(layout),
+            nanoTime = platform::elapsedNanos, clockDomain = "platform.elapsedNanos")
+        rec.onEvent(platform.elapsedNanos(), "Recording started: ${layout.table.entries.size} ch, ${layout.columns.size} columns")
+        s.addListener(rec)
+        liveMarks.value = emptyList()
+        recording.value = rec
+        log("Recording -> ${dir.name}")
+    }
+
+    /**
+     * ReX è‡ªå·±çš„æ¬„ä½ï¼šMGUï¼BMS é›»åŠŸçŽ‡ï¼ˆVÃ—Aï¼Œä¿ç•™ä¾†æºé›»æµæ­£è² è™Ÿï¼›BMS æ­£ï¼å……é›»ã€è² ï¼æ”¾é›»ï¼‰ã€‚æŽ¥åœ¨æœ€å¾Œã€VarID ç”¨ XTune æ²’ç”¨åˆ°çš„ -9100ï¼-9101ï¼Œ
+     * å…¶ä»–æ¬„ä½é †åºä¸è®Šï¼ŒXTune å’Œå…¶ä»–å·¥å…·ç…§æ¨£è®€å‰é¢çš„å®˜æ–¹æ¬„ã€‚è»Šä¸Šæ²’ MGUï¼BMS å°±ä¸åŠ ã€‚
+     */
+    private fun powerColumns(layout: DecodedLayout): List<Recorder.ExtraColumn> = buildList {
+        fun pair(v: Int, a: Int) = layout.indexOf(v) >= 0 && layout.indexOf(a) >= 0
+        fun w(raw: LongArray, v: Int, a: Int) = DerivedChannels.product(layout.physical(v, raw), layout.physical(a, raw))
+        if (pair(163, 164)) add(Recorder.ExtraColumn(DerivedChannels.MGU_POWER, "ReX", "MGU_Power", 0) { w(it, 163, 164) })
+        if (pair(1432, 1433)) add(Recorder.ExtraColumn(DerivedChannels.BMS_POWER, "ReX", "BMS_Power", 0) { w(it, 1432, 1433) })
+    }
+
+    fun stopRecording() {
+        val rec = recording.value ?: return
+        session?.removeListener(rec)
+        runCatching { rec.onEvent(platform.elapsedNanos(), "Recording stopped: ${rec.rounds} rounds") }
+        try {
+            rec.close()
+        } catch (e: Exception) {
+            // æ”¶ä¸å®Œï¼ˆä¾‹ï¼šå„²å­˜ç©ºé–“æ»¿äº†ï¼‰ï¼šé—œæª”æ”¾æ£„æ²’å¯«å‡ºåŽ»çš„éƒ¨åˆ†ï¼Œé€™ç­†éŒ„è£½çš„ meta çœ‹å¾—å‡ºæ²’æ”¶å®Œ
+            rec.abandon()
+            log("Recording did not finalize: ${e.message ?: e::class.simpleName}")
+        }
+        recording.value = null
+        liveMarks.value = emptyList()
+        log("Recording stopped: ${rec.rounds} rounds, ${rec.frames} frames")
+    }
+
+    /** éŒ„è£½ä¸­æ‰“ä¸€å€‹æ¨™è¨˜ï¼›[label] æ‹¿åˆ°é€™ç­†éŒ„è£½è£¡çš„ç·¨è™Ÿï¼ˆå¾ž 1 èµ·ï¼‰ã€‚æ²’åœ¨éŒ„å›ž nullã€‚ */
+    fun mark(label: (Int) -> String): Recorder.Mark? {
+        val rec = recording.value ?: return null
+        val m = rec.mark(label) ?: return null
+        liveMarks.value = rec.marks
+        val text = "Mark: ${label(m.n)}"
+        uplink.value?.onEvent(platform.elapsedNanos(), text)
+        log(text)
+        return m
+    }
+
+    companion object {
+        val DEFAULT_MONITOR = listOf(
+            20, 22, 24, 25, 26, 27, 28, 29, 30, 33, 34, 35, 44, 45, 46, 51, 52, 53, 55, 61, 66, 70, 72, 77, 78, 82, 88,
+            124, 130, 144, 1183, 1265, 1420, 1427, 1428, 1429, 1430, 1431, 1432, 1433, 1434, 1435, 1436, 1437,
+        )
+        /**
+         * é€²éšŽç›´å‘å…©æ¢ `RaceDBVars_V`="25,34"ï¼ˆSAã€TPS%ï¼‰ã€é€²éšŽæ©«å‘æ–œæ¢ `RaceDBVars_H`="34"ã€
+         * å·¡èˆªå…©æ ¼ `SimpleDBVars`="34,55"ï¼ˆTPS%ã€AFR_WBO2ï¼‰ã€‚
+         */
+        val DEFAULT_SLOTS = mapOf(
+            // åªæ”¾æ¯å°è»Šéƒ½æœ‰çš„é€šé“ï¼ˆBMSï¼MGU æ²’è£å°±æ²’æœ‰ï¼‰ï¼šGPS è»Šé€Ÿã€TPSã€å¹³å‡æ²¹è€—ã€Fuel_CLã€é¦¬åŠ›ã€æ‰­åŠ›
+            "race1" to PhoneGps.SPEED_ID, "race2" to 34, "race3" to 53, "race4" to 22, "raceH" to 34,
+            "cruise1" to 34, "cruise2" to PhoneGps.SPEED_ID, "cruise3" to 22, "cruise4" to 53, "cruise5" to 1420, "cruise6" to 1427,
+        )
+        const val AUTO_RECORD_DEFAULT = false
+        const val UPLINK_PORT = 6680
+        const val SYNC_TOKEN_SLOT = "syncToken"
+        val SLOT_MAX = mapOf("race" to 4, "cruise" to 6)
+
+        /**
+         * å„€è¡¨ç‡ˆè™Ÿï¼å¤šåŠŸèƒ½éˆ•è¦çš„ç‹€æ…‹é€šé“ï¼Œé è¨­çµ„æ²’æœ‰å°±é€£ç·šæ™‚è£œä¸Šï¼šFuel5 #4ï¼ˆATï¼‰ã€Mode1 #9ï¼ˆéŽç†±ï¼‰ã€Malf8 #16ï¼ˆå¼•æ“Žç‡ˆï¼‰ã€
+         * TCStatus #125ï¼ˆTCï¼‰ã€MGU_Mode2ï¼4 #160ï¼162ï¼‹MGU_Energy_Percent #1398ï¼ˆEBï¼‰ã€IOModule_Indicator_Status #973ï¼ˆPitï¼LCï¼‰ã€‚
+         */
+        val DASH_CHANNELS = listOf(4, 9, 16, 125, 130, 160, 162, 973, 1398)
+        /**
+         * é–‹é—œç‹€æ…‹è¦ç›´æŽ¥è®€ ECU ç‰©ä»¶çš„å„€è¡¨éˆ•ï¼ˆXTune é€™ä¸‰é¡†è®€çš„ä¹Ÿæ˜¯æ ¡æ­£è¡¨é–‹é—œï¼‰ã€‚
+         * TC çš„å³æ™‚é€šé“ TCStatus.TCEnable åœ¨é–‹é—œæ‰“é–‹ã€è»Šå­éœæ­¢æ™‚ä»æ˜¯ 0ï¼ˆå¯¦è»Šï¼‰ï¼Œé¨Žä¹˜ä¸­ä¾†å›žè·³ï¼›EB æ²’æœ‰å°æ‡‰çš„å³æ™‚é€šé“ã€‚
+         * Pitï¼LC çš„å³æ™‚ä½å…ƒå°±æ˜¯åŽŸç‰ˆç”¨çš„ä¾†æºï¼Œä¸å¿…å¦è®€ã€‚
+         */
+        val ECU_SWITCH_FUNS = setOf(DashFn.AT, DashFn.TC, DashFn.EB)
+        val RPM_MAXES = listOf(10, 12, 16)
+
+        fun tableFor(p: Presets.Preset, reg: ChannelRegistry): rx.protocol.ChannelTable {
+            val base = if (p.id == Presets.ALL_CHANNELS.id) Presets.allAbsids(reg) else p.absids
+            return Presets.table(p.copy(absids = base + DASH_CHANNELS), reg)
+        }
+    }
+}
+
+/** å·²éŒ„è£½çš„ session å¤¾ã€‚ */
+data class SessionDir(val dir: Path, val sizeBytes: Long, val rounds: Long?, val frames: Long?, val marks: List<Recorder.Mark> = emptyList()) {
+    companion object {
+        private val ROUNDS = Regex("\"rounds\": (\\d+)")
+        private val FRAMES = Regex("\"frames\": (\\d+)")
+        private const val MAX_EVENTS_FOR_MARKS = 2L shl 20
+        fun list(root: Path): List<SessionDir> = Fs.list(root).filter { Fs.isDir(it) }
+            .sortedByDescending { it.name.substringAfter('_') } // ä¾æ™‚é–“ï¼ˆECU_ï¼DEMO_ å‰ç¶´ä¸å½±éŸ¿ï¼‰ï¼Œæœ€æ–°åœ¨ä¸Š
+            .map { d ->
+                val metaFile = Path(d, "meta.json")
+                val meta = if (Fs.exists(metaFile)) Fs.readText(metaFile) else ""
+                // äº‹ä»¶æª”é€šå¸¸åªæœ‰å¹¾å KBï¼›ç•°å¸¸å¤§çš„ä¸ç‚ºäº†åˆ—æ¨™è¨˜æ•´æª”è®€é€²ä¾†
+                val events = Path(d, "events.jsonl")
+                val marks = if (Fs.size(events) in 1..MAX_EVENTS_FOR_MARKS) runCatching { Recorder.parseMarks(Fs.readText(events)) }.getOrDefault(emptyList()) else emptyList()
+                SessionDir(d, Fs.walkFiles(d).sumOf { Fs.size(it) },
+                    ROUNDS.find(meta)?.groupValues?.get(1)?.toLong(), FRAMES.find(meta)?.groupValues?.get(1)?.toLong(), marks)
+            }
+    }
+}
+package io.github.xeno_hf.rex.ui
+
+import io.github.xeno_hf.rex.res.R
+
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.Checkbox
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Switch
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.launch
+import rx.session.SessionState
+import io.github.xeno_hf.rex.Tuning
+import xb.link.LiveTuning
+import xb.tune.AdjustOp
+import xb.tune.AxisLookup
+import xb.tune.CalItems
+import xb.tune.CalStep
+import xb.tune.Cell
+import xb.tune.Convert
+import xb.tune.EditResult
+import xb.tune.Scope
+import xb.tune.TableDef
+import xb.tune.TableKind
+import xb.tune.TableList
+import xb.tune.Tune
+import xb.calui.usable
+
+/**
+ * èª¿æ ¡é ï¼ˆReX 1.0 å³æ™‚èª¿æ ¡ï¼‰ã€‚è¡¨ã€æ“ä½œã€å¯«å…¥æ™‚æ©Ÿéƒ½ç…§ XTune 3.7.2 çš„æ²¹åœ–é ï¼Œç¨‹å¼è·Ÿ XB æ¡Œé¢ç‰ˆå…±ç”¨ï¼š
+ * ï¼‹æ­¥é€²ï¼âˆ’æ­¥é€²ï¼ˆæ­¥é€²æ¯å¼µè¡¨å„è‡ªè¨˜ä½ï¼‰ã€Ã—å€æ•¸ã€ï¼è¨­å®šã€å¹³æ»‘ã€ç·šæ€§ã€å…¨è®€ã€å…¨å¯«ã€å¾©åŽŸã€æº–æ˜Ÿã€‚
+ * æ”¹å®Œåœæ‰‹ 1.2 ç§’æŠŠæ”¹éŽçš„åˆ—å¯«é€² ECU ä¸¦è®€å›žã€‚é–‹å§‹æ™‚æ•´ä»½è®€å›žä¸¦å‚™ä»½ï¼Œå¯ä»¥ä¸€éµå¯«å›žã€‚
+ *
+ * é‚„æ²’æœ‰é€™å°è»Šçš„èª¿æ ¡åŒ…æ™‚ï¼Œç…§èˆŠå¯ä»¥åªçœ‹æ²¹åœ–ï¼ˆ[MapScreen]ï¼ŒXB çµ¦çš„ 41 å¼µæœ‰æº–æ˜Ÿçš„è¡¨ï¼‰ã€‚
+ */
+@Composable
+fun TuneScreen() {
+    val repo = LocalRepo.current
+    val st by repo.tuning.state.collectAsState()
+    val conn by repo.state.collectAsState()
+    var viewOnly by remember { mutableStateOf(false) }
+    val s = st
+    if (s is Tuning.State.Ready) { TuneEditor(s.work); return }
+    if (viewOnly) {
+        Column(Modifier.fillMaxSize()) {
+            TextButton(onClick = { viewOnly = false }, modifier = Modifier.padding(horizontal = 6.dp)) { Text("â€¹ " + stringResource(R.string.tune_title), fontSize = 13.sp) }
+            Box(Modifier.weight(1f)) { MapScreen() }
+        }
+        return
+    }
+    val connected = conn == SessionState.Streaming || conn is SessionState.NoBroadcast || conn is SessionState.Arming
+    Column(Modifier.fillMaxSize().padding(16.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Text(stringResource(R.string.tune_title), fontWeight = FontWeight.SemiBold, fontSize = 18.sp)
+        Text(stringResource(R.string.tune_intro), color = RxColors.muted, fontSize = 13.sp, lineHeight = 19.sp)
+        when (s) {
+            Tuning.State.Opening -> { Text(stringResource(R.string.tune_opening), fontSize = 13.sp); LinearProgressIndicator(Modifier.fillMaxWidth()) }
+            is Tuning.State.Reading -> {
+                Text(stringResource(R.string.tune_reading, s.done, s.total), fontSize = 13.sp)
+                LinearProgressIndicator(progress = { if (s.total > 0) s.done.toFloat() / s.total else 0f }, modifier = Modifier.fillMaxWidth())
+            }
+            is Tuning.State.NoPack -> {
+                Text(stringResource(R.string.tune_no_pack, s.mapType ?: "?", s.tableId ?: "?"), color = RxColors.warn, fontSize = 13.sp, lineHeight = 19.sp)
+                val pc by repo.syncComputer.collectAsState()
+                val sync by repo.syncStatus.collectAsState()
+                if (pc != null) Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedButton(enabled = sync !is io.github.xeno_hf.rex.Repo.SyncStatus.Running, onClick = { repo.syncNow() }) { Text(stringResource(R.string.sync_now)) }
+                    when (val x = sync) {
+                        is io.github.xeno_hf.rex.Repo.SyncStatus.Running -> Text(stringResource(R.string.sync_running, x.done, x.total), color = RxColors.muted, fontSize = 12.sp)
+                        is io.github.xeno_hf.rex.Repo.SyncStatus.Done -> Text(if (x.tunePackSaved) stringResource(R.string.sync_tunepack_ok) else stringResource(R.string.sync_tunepack_none, x.outcome.tunePackError ?: "â€”"), color = RxColors.muted, fontSize = 12.sp)
+                        is io.github.xeno_hf.rex.Repo.SyncStatus.Failed -> Text(x.reason, color = RxColors.danger, fontSize = 12.sp)
+                        else -> Unit
+                    }
+                }
+            }
+            is Tuning.State.Failed -> Text(stringResource(R.string.tune_failed, s.reason), color = RxColors.danger, fontSize = 13.sp, lineHeight = 19.sp)
+            else -> Unit
+        }
+        val busy = s == Tuning.State.Opening || s is Tuning.State.Reading
+        Button(onClick = { repo.tuning.start() }, enabled = connected && !busy) { Text(stringResource(R.string.tune_start)) }
+        if (!connected) Text(stringResource(R.string.tune_connect_first), color = RxColors.muted, fontSize = 12.sp)
+        val packs = remember(s) { repo.tuning.packs() }
+        Text(if (packs.isEmpty()) stringResource(R.string.tune_packs_none) else stringResource(R.string.tune_packs, packs.joinToString("ã€")), color = RxColors.muted, fontSize = 12.sp)
+        OutlinedButton(onClick = { viewOnly = true }) { Text(stringResource(R.string.tune_view_only)) }
+    }
+}
+
+/** é¸å–ï¼šå·¦ä¸Šåˆ°å³ä¸‹ï¼ˆå«ï¼‰ã€‚ */
+private data class Sel(val r0: Int, val c0: Int, val r1: Int, val c1: Int) {
+    val top get() = minOf(r0, r1); val bottom get() = maxOf(r0, r1)
+    val left get() = minOf(c0, c1); val right get() = maxOf(c0, c1)
+    fun has(r: Int, c: Int) = r in top..bottom && c in left..right
+    fun cells() = (top..bottom).flatMap { r -> (left..right).map { c -> Cell(r, c) } }
+    val count get() = (bottom - top + 1) * (right - left + 1)
+}
+
+private fun langTag() = when (Strings.lang) { Strings.Lang.ZH_HANT -> "zh-TW"; Strings.Lang.ZH_HANS -> "zh-CN"; Strings.Lang.JA -> "ja-JP"; else -> "en-US" }
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun TuneEditor(work: Tuning.Work) {
+    val repo = LocalRepo.current
+    // ã€ŒåŠŸèƒ½ã€ï¼ç…§ XTune èª¿æ ¡é¸å–®çš„åŠŸèƒ½å°ˆé ï¼›ã€Œå…¨éƒ¨è¡¨ã€ï¼XB é‚£ç¨®ä¾ç¾¤çµ„åˆ—å‡ºæ‰€æœ‰è¡¨
+    var features by remember { mutableStateOf(repo.platform.kv.getBoolean("tuneFeatures", true)) }
+    var item by remember { mutableStateOf<CalItems.Item?>(null) }
+    val host = rememberRxCalHost(work)
+    Column(Modifier.fillMaxSize()) {
+        Row(Modifier.padding(horizontal = 10.dp, vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            Tool(stringResource(R.string.tune_mode_features), true, on = features) { features = true; repo.platform.kv.putBoolean("tuneFeatures", true) }
+            Tool(stringResource(R.string.tune_mode_tables), true, on = !features) { features = false; item = null; repo.platform.kv.putBoolean("tuneFeatures", false) }
+        }
+        Box(Modifier.weight(1f)) {
+            val it = item
+            when {
+                !features -> TablesEditor(work, null, null)
+                it == null -> FeatureMenu(work, host) { picked -> item = picked }
+                else -> xb.calui.CalPage(host, it, rxCalColors()) { item = null }
+            }
+        }
+    }
+}
+
+/** ä¸€å€‹åŠŸèƒ½å°ˆé å¯ä»¥ç”¨çš„è¡¨ï¼šèª¿æ ¡åŒ…è£¡æœ‰ã€ECU ä¸Šè®€å¾—åˆ°ã€‚ */
+private fun itemTables(work: Tuning.Work, item: CalItems.Item): List<Int> =
+    item.tables.filter { work.tune.definition(it) != null && work.tune.rows(it) != null && it !in work.unreadable }
+
+/** åŠŸèƒ½é¸å–®ï¼ˆXTune çš„èª¿æ ¡é¸å–®ï¼šç¾¤çµ„ â†’ é …ç›®ï¼‰ã€‚ */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun FeatureMenu(work: Tuning.Work, host: xb.calui.CalHost, onPick: (CalItems.Item) -> Unit) {
+    val lang = langTag()
+    val items = remember(work) { CalItems.items(work.session.node, work.tune.file.modelId, work.tune.file.tableId.trim()) }
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 12.dp, vertical = 6.dp)) {
+        for (g in CalItems.Group.entries) {
+            val inGroup = items.filter { it.group == g }
+            if (inGroup.isEmpty()) continue
+            Text(CalItems.name(g.key, lang), color = RxColors.brand, fontWeight = FontWeight.SemiBold, fontSize = 13.sp, modifier = Modifier.padding(top = 10.dp, bottom = 6.dp))
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                for (it in inGroup) {
+                    val ready = host.usable(it)
+                    val shape = RoundedCornerShape(10.dp)
+                    Column(
+                        Modifier.width(104.dp).background(RxColors.card, shape).border(1.dp, RxColors.line, shape)
+                            .clickable(enabled = ready) { onPick(it) }.padding(10.dp),
+                    ) {
+                        Text(CalItems.name(it.key, lang), fontSize = 13.sp, color = if (ready) RxColors.text else RxColors.muted, maxLines = 2, lineHeight = 17.sp)
+                    }
+                }
+            }
+        }
+    }
+}
+
+/**
+ * è¡¨ç·¨è¼¯å™¨ã€‚[item]ï¼null æ˜¯ã€Œå…¨éƒ¨è¡¨ã€ï¼ˆä¾ç¾¤çµ„åˆ—å‡ºå…¨éƒ¨ã€å¯ä»¥é¸è¡¨ï¼‰ï¼›æœ‰å€¼å°±åªåœ¨é€™å€‹åŠŸèƒ½å°ˆé çš„å¹¾å¼µè¡¨ä¹‹é–“åˆ‡æ›ï¼ˆXTune çš„åˆ†é ï¼‰ã€‚
+ */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+internal fun TablesEditor(work: Tuning.Work, item: CalItems.Item?, onBack: (() -> Unit)?, ids: List<Int>? = null) {
+    val repo = LocalRepo.current
+    val tuning = repo.tuning
+    val tune = work.tune
+    val rev by tuning.revision.collectAsState()
+    val states by work.live.states.collectAsState()
+    // éŽ–è‘—ç­‰é‡è®€çš„è¡¨ï¼ˆæ¸…é™¤å­¸ç¿’å€¼ä¹‹å¾Œï¼‰ï¼šå¾©åŽŸå¯èƒ½å‹•åˆ°å®ƒå€‘ï¼Œå…ˆä¸çµ¦æŒ‰
+    val held by work.live.held.collectAsState()
+    val scope = rememberCoroutineScope()
+    val lang = langTag()
+    var showAll by remember { mutableStateOf(repo.platform.kv.getBoolean("tuneShowAll", false)) }
+    val groups = remember(rev, showAll, lang) { TableList.groups(tune, work.opened.labels, lang, showAll, "") { it.absId !in work.unreadable } }
+    val order = remember(groups, item, ids) { ids ?: item?.let { itemTables(work, it) } ?: groups.flatMap { g -> g.tables.map { it.def.absId } } }
+    var selTable by remember(item, ids) { mutableStateOf(order.firstOrNull() ?: 1) }
+    val def = tune.definition(selTable) ?: tune.definition(order.firstOrNull() ?: -1)
+    var sel by remember(selTable) { mutableStateOf(Sel(0, 0, 0, 0)) }
+    var range by remember { mutableStateOf(false) }
+    var msg by remember(selTable) { mutableStateOf<String?>(null) }
+    var picking by remember { mutableStateOf(false) }
+    var dialog by remember { mutableStateOf<String?>(null) }   // "set" "mul" "step" "restore" "stop"
+    if (def == null) { Text(stringResource(R.string.tune_no_tables), modifier = Modifier.padding(16.dp)); return }
+    val title = work.opened.labels.shortName(def.absId, lang) ?: def.name
+    val writable = work.live.writable(def.absId)
+    val rows = tune.rows(def.absId)!!
+
+    fun done(r: EditResult, what: String) {
+        when (r) {
+            is EditResult.Done -> { if (r.changed > 0) tuning.edited(def.absId); msg = Strings.get(R.string.tune_edit_done, what, r.changed) }
+            is EditResult.Refused -> msg = Strings.get(R.string.tune_edit_refused, what, r.reason)
+        }
+    }
+    val stepKey = CalStep.key(def)
+    val step = repo.platform.kv.getString(stepKey, null)?.toDoubleOrNull()?.takeIf { it > 0 } ?: CalStep.default(def.absId)
+
+    Column(Modifier.fillMaxSize().padding(horizontal = 10.dp, vertical = 6.dp)) {
+        if (item != null && onBack != null) Row(verticalAlignment = Alignment.CenterVertically) {
+            TextButton(onClick = onBack) { Text("â€¹ " + CalItems.name(item.key, lang), fontSize = 14.sp, fontWeight = FontWeight.SemiBold) }
+        }
+        // æ¨™é¡Œåˆ—ï¼šä¸Šä¸€å¼µï¼ä¸‹ä¸€å¼µã€é»žæ¨™é¡Œé¸è¡¨
+        val at = order.indexOf(def.absId)
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            TextButton(enabled = at > 0, onClick = { selTable = order[at - 1] }) { Text("â€¹", fontSize = 20.sp) }
+            Column(Modifier.weight(1f).clickable(enabled = item == null && ids == null) { picking = true }) {
+                Text(title, fontWeight = FontWeight.SemiBold, fontSize = 15.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text("${def.name}  #${def.absId}" + (if (def.unit.isNotBlank() && def.unit != "NA") "  ${def.unit}" else ""), color = RxColors.muted, fontSize = 11.sp, maxLines = 1)
+            }
+            TextButton(enabled = at in 0 until order.size - 1, onClick = { selTable = order[at + 1] }) { Text("â€º", fontSize = 20.sp) }
+        }
+        LiveBadge(states[def.absId], writable)
+
+        // æ ¼å­ï¼ˆæˆ–é–‹é—œã€ä½å…ƒé¸é …ï¼‰
+        val raw0 = rows[0][0]
+        Box(Modifier.weight(1f).fillMaxWidth().padding(vertical = 4.dp)) {
+            when {
+                def.mark == "Option" && def.kind == TableKind.D1 -> Column(Modifier.verticalScroll(rememberScrollState())) {
+                    def.optionBits.split('-').forEachIndexed { bit, name ->
+                        if (name.isBlank() || name == "_") return@forEachIndexed
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Checkbox(checked = (raw0 shr bit) and 1L == 1L, enabled = writable, onCheckedChange = { on ->
+                                done(tune.setRaw(def.absId, Cell(0, 0), if (on) raw0 or (1L shl bit) else raw0 and (1L shl bit).inv()), name)
+                            })
+                            Text(name, fontSize = 13.sp)
+                        }
+                    }
+                }
+                def.adjustDisabled && def.kind == TableKind.D1 -> Row(verticalAlignment = Alignment.CenterVertically) {
+                    Switch(checked = raw0 != 0L, enabled = writable, onCheckedChange = { on -> done(tune.setRaw(def.absId, Cell(0, 0), if (on) 1 else 0), title) })
+                    Spacer(Modifier.width(10.dp))
+                    Text(stringResource(if (raw0 != 0L) R.string.tune_on else R.string.tune_off), fontSize = 14.sp)
+                }
+                else -> TuneGrid(tune, def, rev, sel, onSelect = { sel = it }) { r, c ->
+                    sel = if (range) Sel(sel.r0, sel.c0, r, c) else Sel(r, c, r, c)
+                }
+            }
+        }
+        // é¸å–è³‡è¨Šèˆ‡è¨Šæ¯
+        val selText = remember(rev, sel, def.absId) {
+            if (sel.bottom >= rows.size || sel.right >= rows[0].size) "" else {
+                val raw = rows[sel.r1][sel.c1]
+                (if (sel.count > 1) Strings.get(R.string.tune_sel_count, sel.count) + " Â· " else "") + cellText(def, raw) + " (raw $raw)"
+            }
+        }
+        Text(msg ?: selText, color = if (msg != null) RxColors.text else RxColors.muted, fontSize = 11.5.sp, maxLines = 2)
+
+        // å·¥å…·åˆ—ï¼ˆç…§ XTune æ²¹åœ–é ï¼‰
+        if (!(def.adjustDisabled && def.kind == TableKind.D1) && def.gain != 0f) {
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                // æ­¥é€²ï¼šç›´æŽ¥æ‰“æ•¸å­—ï¼ˆæ¯å¼µè¡¨å„è‡ªè¨˜ä½ï¼ŒåŒ XTuneï¼‰ï¼Œï¼ï¼ï¼‹ åŠ æ¸›é€™éº¼å¤š
+                Tool("âˆ’", writable) { done(tune.adjust(def.absId, sel.cells(), AdjustOp.Add, -step), "âˆ’" + fmtNum(step)) }
+                StepField(stepKey, fmtNum(step)) { v -> repo.platform.kv.putString(stepKey, v.toString()); tuning.revision.value++ }
+                Tool("ï¼‹", writable) { done(tune.adjust(def.absId, sel.cells(), AdjustOp.Add, step), "ï¼‹" + fmtNum(step)) }
+                Tool("Ã—", writable) { dialog = "mul" }
+                Tool("ï¼", writable) { dialog = "set" }
+                if (def.kind != TableKind.D1) {
+                    Tool("SMOOTH", writable) { done(tune.smooth(def.absId, sel.cells()), "SMOOTH") }
+                    Tool("LINEAR", writable) { done(tune.linear(def.absId, sel.cells()), "LINEAR") }
+                    Tool(stringResource(R.string.tune_range), true, on = range) { range = !range }
+                }
+            }
+        }
+        Spacer(Modifier.height(4.dp))
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Tool(stringResource(R.string.tune_undo), tune.canUndo && held.isEmpty()) { tune.undo()?.let { id -> tuning.edited(id); msg = Strings.get(R.string.tune_undone) } }
+            Tool(stringResource(R.string.tune_read_all), writable || def.absId in held) {
+                scope.launch {
+                    msg = runCatching { tuning.readTable(def.absId) }.fold(
+                        { ch -> Strings.get(if (ch) R.string.tune_read_changed else R.string.tune_read_same) },
+                        { Strings.get(R.string.tune_read_failed, it.message ?: "") })
+                }
+            }
+            Tool(stringResource(R.string.tune_write_all), writable) { scope.launch { tuning.writeTable(def.absId); msg = Strings.get(R.string.tune_write_sent) } }
+            if (item == null && ids == null) Tool(stringResource(if (showAll) R.string.tune_hide_advanced else R.string.tune_show_advanced), true) {
+                showAll = !showAll; repo.platform.kv.putBoolean("tuneShowAll", showAll)
+            }
+            // åµŒåœ¨åŠŸèƒ½å°ˆé è£¡çš„è¡¨æ ¼åªç®¡é€™å¹¾å¼µè¡¨ï¼›é‚„åŽŸæ•´ä»½ã€çµæŸèª¿æ ¡ç•™åœ¨ã€Œå…¨éƒ¨è¡¨ã€
+            if (ids == null) {
+                Tool(stringResource(R.string.tune_restore), true) { dialog = "restore" }
+                Tool(stringResource(R.string.tune_stop), true) { dialog = "stop" }
+            }
+        }
+    }
+
+    if (picking) TunePicker(groups, { selTable = it; picking = false }) { picking = false }
+    when (dialog) {
+        "mul" -> NumberDialog(stringResource(R.string.tune_mul_title), repo.platform.kv.getString("tuneMul", "1.05") ?: "1.05", { v ->
+            repo.platform.kv.putString("tuneMul", fmtNum(v)); done(tune.adjust(def.absId, sel.cells(), AdjustOp.Multiply, v), "Ã—" + fmtNum(v)); dialog = null
+        }) { dialog = null }
+        "set" -> NumberDialog(stringResource(R.string.tune_set_title), if (sel.bottom < rows.size && sel.right < rows[0].size) cellText(def, rows[sel.r1][sel.c1]) else "", { v ->
+            done(tune.adjust(def.absId, sel.cells(), AdjustOp.Set, v), "ï¼" + fmtNum(v)); dialog = null
+        }) { dialog = null }
+        "restore" -> Confirm(stringResource(R.string.tune_restore), stringResource(R.string.tune_restore_confirm, work.backup?.name ?: "â€”"), {
+            dialog = null; scope.launch {
+                val r = tuning.restore()
+                msg = when {
+                    r == null -> ""
+                    r.ok -> Strings.get(R.string.tune_restored, r.restored.size)
+                    else -> Strings.get(R.string.tune_restore_failed, r.restored.size, r.failed.size, r.failed.entries.take(3).joinToString { "#${it.key} ${it.value}" })
+                }
+            }
+        }) { dialog = null }
+        "stop" -> Confirm(stringResource(R.string.tune_stop), stringResource(R.string.tune_stop_confirm), { dialog = null; tuning.stop() }) { dialog = null }
+    }
+}
+
+@Composable
+private fun LiveBadge(st: LiveTuning.TableState?, writable: Boolean) {
+    val (text, color) = when {
+        !writable && st !is LiveTuning.TableState.Refused -> stringResource(R.string.tune_state_locked) to RxColors.muted
+        st == null || st == LiveTuning.TableState.Synced -> stringResource(R.string.tune_state_synced) to RxColors.accent
+        st == LiveTuning.TableState.Pending -> stringResource(R.string.tune_state_pending) to RxColors.warn
+        st == LiveTuning.TableState.Writing -> stringResource(R.string.tune_state_writing) to RxColors.warn
+        st is LiveTuning.TableState.Refused -> stringResource(R.string.tune_state_refused, st.reason) to RxColors.danger
+        st is LiveTuning.TableState.Mismatch -> stringResource(R.string.tune_state_mismatch, st.cells) to RxColors.danger
+        st is LiveTuning.TableState.OutOfRange -> stringResource(R.string.tune_state_range, st.cells) to RxColors.danger
+        st is LiveTuning.TableState.Failed -> stringResource(R.string.tune_state_failed, st.reason) to RxColors.danger
+        else -> "" to RxColors.muted
+    }
+    Text(text, color = color, fontSize = 11.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(horizontal = 12.dp))
+}
+
+/** æ ¼å­ï¼šXTune é‚£ç¨®ç†±åº¦è‰²ã€è»¸ã€æº–æ˜Ÿã€‚é»žæ ¼å­é¸å–ï¼›é–‹ã€Œç¯„åœã€å†é»žå°±æ‹‰å‡ºä¸€ç‰‡ã€‚ */
+@Composable
+private fun TuneGrid(tune: Tune, def: TableDef, rev: Int, sel: Sel, onSelect: (Sel) -> Unit, onTap: (Int, Int) -> Unit) {
+    val repo = LocalRepo.current
+    val rows = tune.rows(def.absId)!!
+    val ax = (tune.axisX(def) as? AxisLookup.Found)?.axis
+    val ay = (tune.axisY(def) as? AxisLookup.Found)?.axis
+    val nx = minOf(tune.effectiveColumns(def), def.storedColumns)
+    val ny = minOf(tune.effectiveRows(def), def.storedRows)
+    val phys = remember(rev, def.absId) { Array(ny) { r -> DoubleArray(nx) { c -> Convert.rawToPhysical(def, rows[r][c]) } } }
+    val lo = phys.minOf { it.min() }; val hi = phys.maxOf { it.max() }
+
+    val live by repo.live.collectAsState()
+    val vars = Scope.vars(def)
+    val px = vars?.first?.let { v -> live?.v(v) }?.let { v -> ax?.let { Scope.locate(v, it.values.copyOf(nx)) } }
+    val py = vars?.second?.let { v -> live?.v(v) }?.let { v -> ay?.let { Scope.locate(v, it.values.copyOf(ny)) } }
+
+    val cw = 50.dp; val ch = 28.dp; val head = 48.dp
+    Box(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).horizontalScroll(rememberScrollState())) {
+        Box {
+            Column {
+                if (ax != null || nx > 1) Row {
+                    Box(Modifier.size(head, ch))
+                    for (x in 0 until nx) GridCell(ax?.values?.getOrNull(x)?.let(::fmtAxis) ?: "${x + 1}", cw, ch, RxColors.card, RxColors.muted, bold = px?.nearest == x) { onSelect(Sel(0, x, ny - 1, x)) }
+                }
+                for (y in 0 until ny) Row {
+                    if (ay != null || ny > 1) GridCell(ay?.values?.getOrNull(y)?.let(::fmtAxis) ?: "${y + 1}", head, ch, RxColors.card, RxColors.muted, bold = py?.nearest == y) { onSelect(Sel(y, 0, y, nx - 1)) }
+                    for (x in 0 until nx) {
+                        val f = if (hi > lo) ((phys[y][x] - lo) / (hi - lo)).toFloat() else 0.5f
+                        val mod = tune.isCellModified(def.absId, y, x)
+                        val selected = sel.has(y, x)
+                        GridCell(cellText(def, rows[y][x]), cw, ch, if (selected) RxColors.brand else heat(f), if (selected) Color.White else RxColors.text,
+                            bold = mod, outline = (px != null || py != null) && (px == null || px.nearest == x) && (py == null || py.nearest == y)) { onTap(y, x) }
+                    }
+                }
+            }
+            if (px != null || py != null) Canvas(Modifier.matchParentSize()) {
+                val cwPx = cw.toPx(); val chPx = ch.toPx(); val headPx = if (ay != null || ny > 1) head.toPx() else 0f
+                val top = if (ax != null || nx > 1) chPx else 0f
+                val cx = px?.let { headPx + (it.pos * cwPx).toFloat() }
+                val cy = py?.let { top + (it.pos * chPx).toFloat() }
+                val c = Color(0xFFFF3B30)
+                if (cx != null) drawLine(c, Offset(cx, top), Offset(cx, size.height), strokeWidth = 2.dp.toPx())
+                if (cy != null) drawLine(c, Offset(headPx, cy), Offset(size.width, cy), strokeWidth = 2.dp.toPx())
+                if (cx != null && cy != null) drawCircle(c, radius = 6.dp.toPx(), center = Offset(cx, cy), style = androidx.compose.ui.graphics.drawscope.Stroke(2.dp.toPx()))
+            }
+        }
+    }
+}
+
+@Composable
+private fun GridCell(text: String, w: Dp, h: Dp, bg: Color, fg: Color, bold: Boolean = false, outline: Boolean = false, onClick: () -> Unit) {
+    Box(
+        Modifier.size(w, h).background(bg).border(if (outline) 2.dp else 0.5.dp, if (outline) Color(0xFFFF3B30) else RxColors.line).clickable(onClick = onClick),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(text, fontSize = 11.sp, fontFamily = Digits, color = fg, fontWeight = if (bold) FontWeight.Bold else FontWeight.Normal, maxLines = 1)
+    }
+}
+
+@Composable
+private fun Tool(label: String, enabled: Boolean, on: Boolean = false, onClick: () -> Unit) {
+    val shape = RoundedCornerShape(8.dp)
+    Box(
+        Modifier.background(if (on) RxColors.brand else RxColors.card, shape).border(1.dp, RxColors.line, shape)
+            .clickable(enabled = enabled, onClick = onClick).padding(horizontal = 12.dp, vertical = 8.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(label, fontSize = 13.sp, fontFamily = Digits, color = if (!enabled) RxColors.muted else if (on) Color.White else RxColors.text, maxLines = 1)
+    }
+}
+
+/** æ­¥é€²æ¬„ï¼šå¯ä»¥ç›´æŽ¥æ‰“æ•¸å­—ï¼›æ­£æ•¸æ‰è¨˜ä¸‹ä¾†ã€‚ */
+@Composable
+private fun StepField(key: String, value: String, onValue: (Double) -> Unit) {
+    // æ›è¡¨æ‰é‡è¨­æ–‡å­—ï¼›æ‰“å­—ä¸­ï¼ˆä¾‹å¦‚ã€Œ1.ã€ï¼‰ä¸è¢«æ ¼å¼åŒ–å¾Œçš„å€¼è“‹æŽ‰
+    var text by remember(key) { mutableStateOf(value) }
+    val shape = RoundedCornerShape(8.dp)
+    Row(
+        Modifier.background(RxColors.card, shape).border(1.dp, RxColors.brand, shape).padding(horizontal = 10.dp, vertical = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(stringResource(R.string.tune_step), color = RxColors.muted, fontSize = 11.sp)
+        Spacer(Modifier.width(6.dp))
+        androidx.compose.foundation.text.BasicTextField(
+            value = text,
+            onValueChange = { t -> text = t.filter { it.isDigit() || it == '.' }.take(8); text.toDoubleOrNull()?.takeIf { it > 0 }?.let(onValue) },
+            singleLine = true,
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+            textStyle = androidx.compose.ui.text.TextStyle(color = RxColors.text, fontSize = 14.sp, fontFamily = Digits),
+            cursorBrush = androidx.compose.ui.graphics.SolidColor(RxColors.brand),
+            modifier = Modifier.width(56.dp),
+        )
+    }
+}
+
+@Composable
+private fun NumberDialog(title: String, initial: String, onOk: (Double) -> Unit, onClose: () -> Unit) {
+    var text by remember { mutableStateOf(initial) }
+    val v = text.trim().toDoubleOrNull()
+    AlertDialog(
+        onDismissRequest = onClose,
+        title = { Text(title) },
+        text = { OutlinedTextField(text, { text = it.filter { ch -> ch.isDigit() || ch == '.' || ch == '-' }.take(14) }, singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal)) },
+        confirmButton = { TextButton(enabled = v != null && v.isFinite(), onClick = { onOk(v!!) }) { Text(stringResource(R.string.tune_ok)) } },
+        dismissButton = { TextButton(onClick = onClose) { Text(stringResource(R.string.map_close)) } },
+    )
+}
+
+@Composable
+private fun Confirm(title: String, text: String, onGo: () -> Unit, onClose: () -> Unit) {
+    AlertDialog(
+        onDismissRequest = onClose,
+        title = { Text(title) },
+        text = { Text(text, fontSize = 13.sp, lineHeight = 19.sp) },
+        confirmButton = { TextButton(onClick = onGo) { Text(stringResource(R.string.tune_ok)) } },
+        dismissButton = { TextButton(onClick = onClose) { Text(stringResource(R.string.map_close)) } },
+    )
+}
+
+@Composable
+private fun TunePicker(groups: List<xb.tune.GroupEntry>, onPick: (Int) -> Unit, onClose: () -> Unit) {
+    var q by remember { mutableStateOf("") }
+    AlertDialog(
+        onDismissRequest = onClose,
+        confirmButton = { TextButton(onClick = onClose) { Text(stringResource(R.string.map_close)) } },
+        title = { Text(stringResource(R.string.map_pick)) },
+        text = {
+            Column {
+                OutlinedTextField(q, { q = it }, singleLine = true, label = { Text(stringResource(R.string.map_search)) }, modifier = Modifier.fillMaxWidth())
+                Spacer(Modifier.height(6.dp))
+                val needle = q.trim().lowercase()
+                Column(Modifier.heightIn(max = 460.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    for (g in groups) {
+                        val hits = g.tables.filter { t -> needle.isEmpty() || t.title.lowercase().contains(needle) || t.def.name.lowercase().contains(needle) || t.def.absId.toString() == needle }
+                        if (hits.isEmpty()) continue
+                        Text(g.title, color = RxColors.brand, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 6.dp))
+                        for (t in hits) Row(Modifier.fillMaxWidth().clickable { onPick(t.def.absId) }.background(RxColors.card, RoundedCornerShape(6.dp)).padding(8.dp)) {
+                            Text("#${t.def.absId}", color = RxColors.muted, fontSize = 11.sp, modifier = Modifier.width(52.dp))
+                            Text(t.title, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                            if (t.level > 1) Text("Lv${t.level}", color = RxColors.warn, fontSize = 10.sp)
+                        }
+                    }
+                }
+            }
+        },
+    )
+}
+
+private fun cellText(def: TableDef, raw: Long): String =
+    if (def.gain == 0f) raw.toString()
+    else rx.protocol.Fmt.fixed(if (Convert.isOutOfRange(def, raw)) Convert.rawToPhysicalExact(def, raw) else Convert.rawToPhysical(def, raw), def.decimals.coerceIn(0, 6))
+        .let { t -> if (t.startsWith("-") && t.drop(1).all { it == '0' || it == '.' }) t.drop(1) else t }  // ä¸é¡¯ç¤º -0
+
+private fun fmtNum(v: Double): String = rx.protocol.Fmt.fixed(v, 4).trimEnd('0').trimEnd('.').ifEmpty { "0" }
+private fun fmtAxis(v: Float): String = if (v == kotlin.math.floor(v)) v.toLong().toString() else rx.protocol.Fmt.fixed(v.toDouble(), 2).trimEnd('0').trimEnd('.')
+
+private fun heat(f: Float): Color {
+    val c = when {
+        f < 0.5f -> lerp(Color(0xFF2F6BFF), Color(0xFF2BB673), f * 2)
+        else -> lerp(Color(0xFF2BB673), Color(0xFFE5484D), (f - 0.5f) * 2)
+    }
+    return lerp(RxColors.card, c, 0.42f)
+}
+package io.github.xeno_hf.rex.ui
+
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.State
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import io.github.xeno_hf.rex.Live
+import io.github.xeno_hf.rex.Repo
+import io.github.xeno_hf.rex.Tuning
+import io.github.xeno_hf.rex.calCommandAllowed
+import xb.calui.CalColors
+import xb.calui.CalHost
+import xb.calui.CalText
+import xb.link.LiveTuning
+import xb.tune.CalCommands
+import xb.tune.Tune
+
+/**
+ * åŠŸèƒ½å°ˆé ï¼ˆxb-caluiï¼Œè·Ÿ XB æ¡Œé¢ç‰ˆåŒä¸€ä»½ç•«é¢ï¼‰åœ¨ ReX çš„å®¿ä¸»ï¼šèª¿æ ¡æª”ï¼é–‹å§‹èª¿æ ¡æ™‚è®€å›žçš„ ECU å…§å®¹ï¼Œ
+ * å¯«å…¥èµ° [Tuning]ï¼ˆåŒä¸€ä»½ LiveTuningï¼‰ï¼Œå‘½ä»¤èˆ‡å» å•†è¨Šæ¡†èµ° ReX [rx.session.Session] çš„å¯«å…¥é–˜é–€ï¼ˆæ¸…å–®æ˜¯ xb-tune çš„ [CalCommands]ï¼‰ã€‚
+ * å³æ™‚è®Šæ•¸ç”¨ç›£æŽ§ä¸²æµï¼›é »é“çµ„è£¡æ²’æœ‰çš„ï¼Œ[Repo.calWatch] è‡¨æ™‚åŠ é€²é »é“è¡¨ã€‚
+ */
+@Composable
+internal fun rememberRxCalHost(work: Tuning.Work): CalHost {
+    val repo = LocalRepo.current
+    val rev = repo.tuning.revision.collectAsState()
+    val states = work.live.states.collectAsState()
+    val live = repo.live.collectAsState()
+    return remember(work) { RxCalHost(repo, work, rev, states, live) }
+}
+
+internal fun rxCalColors() = CalColors(
+    bg = RxColors.bg, card = RxColors.card, line = RxColors.line, text = RxColors.text, muted = RxColors.muted,
+    brand = RxColors.brand, onBrand = Color.White, accent = RxColors.accent, warn = RxColors.warn,
+    danger = RxColors.danger, ok = RxColors.accent, digits = Digits,
+)
+
+private fun calLangTag() = when (Strings.lang) { Strings.Lang.ZH_HANT -> "zh-TW"; Strings.Lang.ZH_HANS -> "zh-CN"; Strings.Lang.JA -> "ja-JP"; else -> "en-US" }
+
+private class RxCalHost(
+    private val repo: Repo,
+    private val work: Tuning.Work,
+    private val rev: State<Int>,
+    private val states: State<Map<Int, LiveTuning.TableState>>,
+    private val liveRound: State<Live?>,
+) : CalHost {
+    private val session get() = work.session
+    override val tune: Tune get() = work.tune
+    override val node: Int get() = session.node
+    override val cCode: Int? get() = work.tune.file.cCode
+    override val fwCode: Int? get() = null
+    override val lang: String get() = calLangTag()
+    override val online: Boolean get() = repo.tuning.work === work
+    override val revision: Int get() = rev.value + states.value.hashCode()
+
+    override fun has(absId: Int): Boolean =
+        tune.definition(absId) != null && tune.rows(absId) != null && absId !in work.unreadable
+
+    override fun writable(absId: Int): Boolean = has(absId) && work.live.writable(absId)
+    override fun status(absId: Int): LiveTuning.TableState? = states.value[absId]
+    override fun held(absId: Int): Boolean = absId in work.live.held.value
+    override fun edited(absId: Int) = repo.tuning.edited(absId)
+
+    override suspend fun readTables(ids: List<Int>): String? {
+        // æ¯å¼µéƒ½è®€ï¼ˆä¸€å¼µå¤±æ•—ä¸è·³éŽä¸‹ä¸€å¼µï¼‰ï¼ŒéŒ¯èª¤åˆåœ¨ä¸€èµ·å›žå ±
+        val errors = ids.mapNotNull { id ->
+            try { repo.tuning.readTable(id); null }
+            catch (e: kotlinx.coroutines.CancellationException) { throw e }
+            catch (e: Exception) { "${tableTitle(id)}: ${e.message}" }
+        }
+        return errors.takeIf { it.isNotEmpty() }?.joinToString("; ")
+    }
+
+    override suspend fun writeTables(ids: List<Int>): String? {
+        for (id in ids) {
+            repo.tuning.writeTable(id)
+            when (val st = work.live.states.value[id]) {
+                null, LiveTuning.TableState.Synced -> Unit
+                else -> return "${tableTitle(id)}: $st"
+            }
+        }
+        return null
+    }
+
+    override suspend fun command(index: Int, sub: Int, value: Long, bytes: Int): String? {
+        if (!online) return CalText.get("cal_need_online", lang)
+        if (!CalCommands.writeAllowed(index, sub, value, bytes)) return "command not allowed"
+        val r = session.calCommand(CalCommands.sdoFrame(index, sub, value, bytes))
+        repo.log("Cal command 0x${index.toString(16)}/$sub=0x${value.toString(16)}: ${r ?: "ACK"}")
+        return r
+    }
+
+    override suspend fun commandThenRead(index: Int, sub: Int, value: Long, bytes: Int, ids: List<Int>, settleMs: Long): LiveTuning.CommandRead {
+        if (!online) return LiveTuning.CommandRead.notSent(CalText.get("cal_need_online", lang))
+        if (!CalCommands.writeAllowed(index, sub, value, bytes)) return LiveTuning.CommandRead.notSent("command not allowed")
+        return repo.tuning.commandThenRead(work, CalCommands.sdoFrame(index, sub, value, bytes), ids, settleMs)
+    }
+
+    override suspend fun readObject(index: Int, sub: Int): Result<ByteArray> {
+        if (!online) return Result.failure(IllegalStateException(CalText.get("cal_need_online", lang)))
+        if (!CalCommands.readAllowed(index, sub)) return Result.failure(IllegalArgumentException("read not allowed"))
+        return session.readObject(index, sub, block = false).map { it.first }
+    }
+
+    override suspend fun raw(canId: Int, data: ByteArray, reply: Int?, count: Int, timeoutMs: Long, match: (ByteArray) -> Boolean): Result<List<ByteArray>> {
+        if (!online) return Result.failure(IllegalStateException(CalText.get("cal_need_online", lang)))
+        if (!calCommandAllowed(rx.protocol.Frame(canId, data))) return Result.failure(IllegalArgumentException("frame not allowed"))
+        return runCatching { session.calRaw(canId, data, reply, count, timeoutMs, match) }
+    }
+
+    /** è² æ•¸æ˜¯ä½å…ƒï¼šâˆ’(è®Šæ•¸Ã—10ï¼‹ä½å…ƒ)ï¼Œä¾‹å¦‚ âˆ’195ï¼è®Šæ•¸ 19 çš„ bit 5ï¼ˆåŒ XTuneï¼‰ã€‚ */
+    private fun base(varId: Int) = if (varId < 0) -varId / 10 else varId
+
+    override fun watch(vars: List<Int>) { if (vars.isNotEmpty()) repo.calWatch(vars.map(::base).distinct()) }
+
+    override fun live(varId: Int): Double? {
+        val l = liveRound.value ?: return null
+        if (varId < 0) return l.v(base(varId))?.let { ((it.toLong() shr (-varId % 10)) and 1L).toDouble() }
+        return l.v(varId)
+    }
+
+    override fun varLabel(varId: Int): String {
+        val ch = repo.registry.value?.values?.get(base(varId)) ?: return "#$varId"
+        return ch.label + if (ch.unit.isNotBlank() && ch.unit != "NA") " ${ch.unit}" else ""
+    }
+
+    override fun tableTitle(absId: Int): String =
+        tune.definition(absId)?.let { work.opened.labels.shortName(absId, lang) ?: it.name } ?: "#$absId"
+
+    @Composable
+    override fun TableEditor(ids: List<Int>, modifier: Modifier) {
+        androidx.compose.foundation.layout.Box(modifier) { TablesEditor(work, null, null, ids) }
+    }
+}

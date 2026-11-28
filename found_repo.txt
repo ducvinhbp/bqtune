@@ -1,0 +1,177 @@
+﻿
+  rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:93:
+  rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:94:    val registry = MutableStateFlow<ChannelRegistry?>(null)
+  rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:95:    /** 用內建定義時＝平台代號（S3、X2…）；用使用者匯入的 XML 時為 null。 */
+> rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:96:    val builtinKey = MutableStateFlow<String?>(null)
+  rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:97:    val registryError = MutableStateFlow<String?>(null)
+  rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:98:    /** 啟動時正在讀快取的定義檔（7 MB XML 要幾秒）；讀完前不能顯示匯入頁，否則像是「重裝後要重匯」。 */
+  rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:99:    val registryLoading = MutableStateFlow(false)
+  rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:100:    val state = MutableStateFlow<SessionState>(SessionState.Idle)
+  rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:101:    val live = MutableStateFlow<Live?>(null)
+  rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:102:    val target = MutableStateFlow<Target?>(null)
+  rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:103:    val recording = MutableStateFlow<Recorder?>(null)
+  rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:104:    /** 正在錄的那筆到目前為止的標記（收檔後從 events.jsonl 讀）。 */
+  rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:105:    val liveMarks = MutableStateFlow<List<Recorder.Mark>>(emptyList())
+  rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:106:    val events = MutableStateFlow<List<String>>(emptyList())
+  rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:107:    /** 本次連線出現過的故障碼：名稱 → 首次出現時間。 */
+  rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:108:    val malfSeen = MutableStateFlow<Map<String, Long>>(emptyMap())
+  rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:109:    val history = History()
+  rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:110:    /** 最近幀（診斷頁），只存物件，顯示時才格式化。 */
+  rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:111:    private val recentFrames = ArrayDeque<Triple<Long, Int, Frame>>()
+  rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:340:                    runCatching { ChannelRegistry.fromCompact(Fs.readText(c)) }.getOrNull()
+  rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:341:                        ?: ChannelRegistry.parse(Fs.readText(f)).also { saveCompact(it) }
+  rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:342:                }
+> rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:343:                    .onSuccess { registry.value = it; builtinKey.value = null; 
+registryError.value = null }
+  rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:344:                    .onFailure { useBuiltin(lastPlatformKey); registryError.value = 
+Strings.get(R.string.err_registry) }
+  rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:345:            } finally { registryLoading.value = false }
+  rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:346:        }
+  rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:347:    }
+  rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:348:
+  rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:349:    /** 上次連到的 ECU 平台的定義代號；下次啟動直接用它的內建定義。 */
+  rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:350:    private var lastPlatformKey: String
+  rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:351:        get() = prefs.getString("builtinDefs", "S3")!!.takeIf(BuiltinDefs::has) ?: "S3"
+  rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:352:        set(v) = prefs.putString("builtinDefs", v)
+  rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:353:
+  rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:354:    /** 改用 ReX 內建的監控定義（不需要匯入任何檔案）。 */
+  rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:355:    fun useBuiltin(key: String) {
+  rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:356:        val k = if (BuiltinDefs.has(key)) key else "S3"
+  rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:357:        registry.value = BuiltinDefs.forKey(k)
+> rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:358:        builtinKey.value = k
+  rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:359:        lastPlatformKey = k
+  rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:360:    }
+  rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:361:
+  rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:362:    /**
+  rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:363:     * 連線判別平台後決定頻道表。用內建定義時依 ECU 平台換名錄；匯入的 XML 一律沿用。
+  rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:364:     * 名錄換了就重建欄位、清歷史，錄製和同步也重開，避免舊欄位對到新資料。
+  rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:365:     */
+  rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:366:    private fun tableForPlatform(s: () -> Session?, t: Target, preset: Presets.Preset, p: 
+rx.protocol.EcuPlatform?, current: rx.protocol.ChannelTable): rx.protocol.ChannelTable {
+> rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:367:        val key = builtinKey.value ?: return current
+  rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:368:        val want = p?.controlFile?.takeIf(BuiltinDefs::has) ?: key
+  rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:369:        if (want == key) return current
+  rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:370:        if (recording.value != null) stopRecording()
+  rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:371:        useBuiltin(want)
+  rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:372:        val reg = registry.value!!
+  rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:373:        val table = tableFor(preset, reg)
+  rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:374:        currentLayout = DecodedLayout(reg, table)
+  rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:375:        history.clear(); malfSeen.value = emptyMap(); live.value = null
+  rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:376:        log("Using built-in definitions for ${p?.label ?: want}: ${reg.channels.size} channels")
+  rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:377:        s()?.let { synchronized(uplinkLock) { if (uplink.value != null) replaceUplinkLocked(it, 
+t, table) } }
+  rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:378:        return table
+  rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:379:    }
+  rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:380:
+  rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:381:    private fun saveCompact(reg: ChannelRegistry) {
+  rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:382:        runCatching { Fs.writeText(platform.compactCache, reg.toCompact()) }
+  rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:389:            require(xml.contains("<Variables>")) { Strings.get(R.string.err_not_controlfile) }
+  rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:390:            withContext(Dispatchers.Default) { ChannelRegistry.parse(xml).also { 
+Fs.writeText(platform.xmlCache, xml); saveCompact(it) } }
+  rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:391:        }
+> rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:392:            .onSuccess { registry.value = it; builtinKey.value = null; registryError.value = 
+null; log("Vehicle data imported: ${it.channels.size} channels") }
+  rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:393:            .onFailure { registryError.value = it.message ?: it::class.simpleName }
+  rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:394:    }
+  rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:395:
+  rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:396:    /** 使用者選的檔案（ControlFile XML）。 */
+  rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:397:    suspend fun importControlFile(bytes: ByteArray) = importFrom { 
+platform.controlFileFromBytes(bytes) }
+  rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:398:
+  rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:399:    /** 刪掉匯入的定義檔，改回內建定義。 */
+  rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:400:    fun clearRegistry() {
+  rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:401:        Fs.delete(platform.xmlCache); Fs.delete(platform.compactCache)
+  rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:402:        registryError.value = null
+  rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:403:        useBuiltin(lastPlatformKey)
+  rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:404:    }
+  rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:405:
+  rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:406:    // ---------------- 頻道組 ----------------
+  rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:407:    /** 使用者自訂的頻道組（內建只有「全部」）。存成一行一組：id|名稱|absid,absid… */
+  rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:498:        events.value = (events.value + "$ts  $text").takeLast(300)
+  rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:499:    }
+  rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:500:
+> rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:501:    fun connect(t: Target) {
+  rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:502:        val reg = registry.value ?: return
+  rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:503:        scope.launch { lifecycle.withLock {
+  rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:504:            disconnectInternal()
+  rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:505:            val preset = currentPreset()
+  rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:506:            val table = tableFor(preset, reg)
+  rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:507:            val layout = DecodedLayout(reg, table)
+  rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:508:            currentLayout = layout
+  rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:509:            history.clear(); malfSeen.value = emptyMap(); live.value = null
+  rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:510:            val connector: suspend () -> rx.session.Transport = when (t) {
+  rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:511:                is Target.Ecu -> ({ platform.connectEcu(t.host) })
+  rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:512:                is Target.Demo -> {
+  rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:513:                    val loga = withContext(Dispatchers.Default) {
+  rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:514:                        Loga.parse(t.log?.let(Fs::readBytes) ?: platform.builtinDemoLoga() ?: 
+error("no demo log"))
+  rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:515:                    }
+  rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:516:                    val src = LogaValueSource(loga, reg)
+  rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:617:        val info = mapOf(
+  rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:618:            "ECU SN" to (if (t is Target.Demo) "REPLAY" else ""), "Table ID" to "", "Product ID" 
+to "",
+  rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:619:            "rx.version" to platform.appVersion, "rx.target" to t.toString(), "rx.preset" to 
+presetId,
+> rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:620:            "rx.device" to platform.deviceName, "rx.defs" to (builtinKey.value ?: ""),
+  rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:621:            // 匯入的定義檔沒有平台代號：給序號，XB 用它對自己的定義檔
+  rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:622:            "rx.defs_serial" to (registry.value?.serial ?: ""),
+  rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:623:        )
+  rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:624:        val u = platform.startUplink(host, port, { rx.session.uplinkHello(id, table, info) }, 
+pc, syncMe) ?: return
+  rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:625:        s.addListener(u)
+  rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:626:        uplink.value = u
+  rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:627:        log("Sync -> $host:$port (id $id, paired with ${pc.name})")
+  rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:628:    }
+  rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:629:
+  rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:630:    // ---------------- 跟 XB 同步（配對、上傳錄製、油圖定義包） ----------------
+  rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:631:    /** 這支手機的同步身分：id 第一次用時亂數產生。 */
+  rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:632:    val syncMe: SyncMe
+  rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:633:        get() {
+  rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:634:            val id = prefs.getString("syncId", null) ?: 
+kotlin.random.Random.nextBytes(12).joinToString("") { (it.toInt() and 0xFF).toString(16).padStart(2, '0') }
+  rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:635:                .also { prefs.putString("syncId", it) }
+  rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:722:    private fun mapDefsRequest(): Map<String, String> {
+  rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:723:        val v = prefs.getString("lastVehicle", null)?.split('|')
+  rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:724:        return if (v != null && v.size >= 3 && v[0].isNotEmpty()) mapOf("map_type" to v[0], "c" 
+to v[1], "table_id" to v[2])
+> rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:725:        else mapOf("platform" to (builtinKey.value ?: "S3"))
+  rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:726:    }
+  rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:727:
+  rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:728:    /** 要哪台車的調校包：這次（或上次）連線讀到的 ECU 型號；沒讀過就不要。 */
+  rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:729:    private fun tunePackRequest(): Map<String, String>? {
+  rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:730:        val v = prefs.getString("lastVehicle", null)?.split('|') ?: return null
+  rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:731:        return if (v.size >= 3 && v[0].isNotEmpty() && v[2].isNotEmpty()) mapOf("map_type" to 
+v[0], "c" to v[1], "table_id" to v[2]) else null
+  rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:732:    }
+  rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:733:
+  rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:734:    /** 即時調校（1.0）。 */
+  rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:735:    val tuning = Tuning(this, scope)
+  rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:736:
+  rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:737:    // ---------------- 油圖頁（只看不改） ----------------
+  rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:738:    private val mapDefsDir: Path get() = Path(platform.filesDir, "mapdefs")
+  rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:739:
+  rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:740:    /** 存著的油圖定義包：平台代號（S3、X2…）→ 定義。 */
+  rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:760:
+  rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:761:    /** 目前這台 ECU（沒連就用目前的定義檔平台）用的油圖定義。 */
+  rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:762:    fun currentMapDefs(): rx.session.MapDefs? {
+> rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:763:        val key = session?.platform?.value?.controlFile ?: builtinKey.value ?: return 
+mapDefs.value.values.firstOrNull()
+  rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:764:        return mapDefs.value[key]
+  rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:765:    }
+  rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:766:
+  rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:767:    /** 從 ECU 讀一張表的每一列（原始值）；讀不到回 null 和原因。 */
+  rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:768:    suspend fun readMapRows(id: Int, rows: Int, cols: Int, bytes: Int): Result<List<LongArray>> {
+  rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:769:        val s = session ?: return Result.failure(IllegalStateException("not connected"))
+  rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:770:        val out = ArrayList<LongArray>(rows)
+  rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:771:        for (r in 0 until rows) {
+  rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:772:            val d = s.readObject(0x3000 + id, r, block = cols * bytes > 4).getOrElse { return 
+Result.failure(it) }.first
+  rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:773:            out += rx.session.MapDefs.decodeRow(d, cols, bytes) ?: return 
+Result.failure(IllegalStateException("row $r: ${d.size} bytes, expected ${cols * bytes}"))
+  rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:774:        }
+  rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:775:        return Result.success(out)
+  rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:776:    }
+  rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:777:
+  rx-app\src\commonMain\kotlin\io\github\xeno_hf\rex\Repo.kt:778:    // ---------------- 錄製 ----------------
+
+

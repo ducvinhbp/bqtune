@@ -1,0 +1,114 @@
+﻿package xb.tune
+
+/**
+ * èª¿æ ¡åŒ…ï¼ˆçµ¦ ReX å³æ™‚èª¿æ ¡ï¼‰ï¼šXB ç”¨ä½¿ç”¨è€…è‡ªå·±çš„é‡‘é‘°æŠŠå®šç¾©æª”è§£é–‹ï¼Œé€£åŒåˆ»åº¦ã€åç¨±èªªæ˜Žã€å®˜æ–¹åŽŸå» æª”ä¸€èµ·äº¤çµ¦æ‰‹æ©Ÿã€‚
+ * æ‰‹æ©Ÿä¸ç”¨é‡‘é‘°ã€ä¸ç”¨è§£å®šç¾©æª”ï¼Œç”¨é€™ä»½åŒ…å»ºå‡ºè·Ÿ XB ä¸€æ¨¡ä¸€æ¨£çš„ [Tune]ï¼ˆåŒä¸€ä»½ xb-tune ç¨‹å¼ç¢¼ï¼‰ï¼Œè¡¨çš„å€¼å†å¾ž ECU è®€ã€‚
+ * å…§å®¹æ˜¯ä¸€çµ„æ–‡å­—æª”ï¼ˆå­˜æˆ ZIPï¼Œè¦‹ XB çš„ xb-sync TunePackZipï¼‰ï¼š
+ * ```
+ * manifest key=valueï¼šformatã€platformã€map_typeã€cã€table_idã€vehicleã€serialï¼ˆcontrol.xml çš„åºè™Ÿï¼‰ã€attached_serialï¼ˆæœ‰é™„æŽ›æ‰æœ‰ï¼‰ã€app
+ * control.xml ControlFile_<platform>ï¼ˆå·²è§£é–‹ï¼‰
+ * scales.xml ScaleData
+ * group.xml short.xml desc.xml åç¨±èªªæ˜Žï¼ˆGroupDesï¼TabShortNameï¼ParaAndVarDesï¼Œå¯çœç•¥ï¼‰
+ * attached/control.xml attached/group.xml â€¦ é™„æŽ› MGU è¡¨ï¼ˆX2 çš„ SYMGUï¼Œæœ‰æ‰æœ‰ï¼‰
+ * template.xml å®˜æ–¹åŽŸå» èª¿æ ¡æª”ï¼ˆå·²è§£é–‹ï¼‰ï¼šåªæ‹¿å®ƒçš„çµæ§‹ï¼ˆç‰ˆæœ¬ã€è¡¨çš„å°ºå¯¸ã€é™„æŽ›å€æ®µï¼‰ï¼Œå€¼ä»¥ ECU è®€å›žç‚ºæº–
+ * ```
+ */
+class TunePack(val manifest: Map<String, String>, private val files: Map<String, String>) {
+    class Invalid(message: String) : Exception(message)
+
+    val platform: Platform = manifest["platform"]?.let { p -> Platform.entries.firstOrNull { it.definition == p } }
+        ?: throw Invalid("Unknown platform ${manifest["platform"]}")
+    val mapType: String get() = manifest["map_type"] ?: ""
+    val cCode: Int? get() = manifest["c"]?.toIntOrNull()
+    val tableId: String get() = manifest["table_id"] ?: ""
+    /** å®˜æ–¹æ¸…å–®ä¸Šçš„è»Šæ¬¾åç¨±ï¼ˆçµ¦äººçœ‹ï¼‰ã€‚ */
+    val vehicle: String? get() = manifest["vehicle"]?.takeIf { it.isNotBlank() }
+
+    init {
+        if (manifest["format"] != FORMAT) throw Invalid("Not a tune pack (format ${manifest["format"]})")
+        for (n in listOf(CONTROL, SCALES, TEMPLATE)) if (files[n] == null) throw Invalid("Tune pack is missing $n")
+    }
+
+    fun file(name: String): String? = files[name]
+    val names: Set<String> get() = files.keys
+
+    class Opened(val tune: Tune, val labels: Labels, val pack: TunePack)
+
+    /** å»ºå‡º [Tune]ï¼šè¡¨çš„å€¼æ˜¯åŽŸå» æª”çš„ï¼Œé€£ä¸Š ECU å¾Œç”¨ `EcuSync.readAll` è®€å›žã€`Tune.loadRows` æ›æˆ ECU çš„å€¼ã€‚ */
+    fun open(): Opened {
+        val tf = try { TuneFile.parse(files.getValue(TEMPLATE)) } catch (e: Exception) { throw Invalid("Template is not a tune file: ${e.message}") }
+        // æ¸…å–®è·Ÿç¯„æœ¬è¦ä¸€è‡´ï¼šå¹³å°ã€èª¿æ ¡æª”é¡žåž‹ã€Cã€è»Šç¨®ä»£è™Ÿï¼ˆæª”ååªæ˜¯å¾žæ¸…å–®ç®—å‡ºä¾†çš„ï¼Œä¸èƒ½ç•¶è­‰æ“šï¼‰
+        val mt = tf.mapType.trim().uppercase()
+        if (mt !in platform.mapTypes) throw Invalid("Template type $mt does not belong to ${platform.definition}")
+        if (!mapType.trim().equals(mt, ignoreCase = true)) throw Invalid("Manifest type $mapType differs from the template ($mt)")
+        if (manifest["c"] != null && cCode != tf.cCode) throw Invalid("Manifest C${manifest["c"]} differs from the template C${tf.cCode}")
+        if (tableId.trim() != tf.tableId.trim()) throw Invalid("Manifest Table ID $tableId differs from the template ${tf.tableId}")
+        val defs = Definitions.parse(files.getValue(CONTROL))
+        // æ¸…å–®è¨˜çš„å®šç¾©æª”åºè™Ÿè¦è·ŸåŒ…è£¡çš„æŽ§åˆ¶æª”ä¸€è‡´ï¼ˆæ›äº†æª”ã€æ‹¼éŒ¯åŒ…å°±ä¸ç”¨ï¼‰
+        val sn = manifest["serial"] ?: throw Invalid("Manifest has no definitions serial")
+        if (sn != defs.serial) throw Invalid("Manifest serial $sn differs from the definitions (${defs.serial})")
+        val scales = ScaleData.parse(files.getValue(SCALES))
+        val attached = if (tf.symgu != null) files[ATTACHED + CONTROL]?.let { Definitions.parse(it, TuneFile.SYMGU_ID_OFFSET) } else null
+        if (attached != null && manifest["attached_serial"] != attached.serial) {
+            throw Invalid("Manifest attached serial ${manifest["attached_serial"]} differs from the attached definitions (${attached.serial})")
+        }
+        val labels = Labels.parse(files[GROUP], files[SHORT], files[DESC]) +
+            (if (attached != null) Labels.parse(files[ATTACHED + GROUP], files[ATTACHED + SHORT], files[ATTACHED + DESC], TuneFile.SYMGU_ID_OFFSET) else Labels.EMPTY)
+        return Opened(Tune(defs, scales, tf, attached), labels, this)
+    }
+
+    companion object {
+        const val FORMAT = "rx-tunepack-1"
+        const val MANIFEST = "manifest"
+        const val CONTROL = "control.xml"
+        const val SCALES = "scales.xml"
+        const val GROUP = "group.xml"
+        const val SHORT = "short.xml"
+        const val DESC = "desc.xml"
+        const val ATTACHED = "attached/"
+        const val TEMPLATE = "template.xml"
+
+        fun parseManifest(text: String): Map<String, String> = text.lines().mapNotNull { l ->
+            val i = l.indexOf('='); if (i <= 0) null else l.substring(0, i).trim() to l.substring(i + 1).trim()
+        }.toMap()
+
+        fun writeManifest(m: Map<String, String>): String = m.entries.joinToString("") { (k, v) -> "$k=${v.replace('\n', ' ')}\n" }
+
+        /** å¾žä¸€çµ„æª”æ¡ˆï¼ˆZIP è§£é–‹å¾Œï¼‰å»ºåŒ…ã€‚ */
+        fun of(files: Map<String, String>): TunePack {
+            val m = parseManifest(files[MANIFEST] ?: throw Invalid("Tune pack has no manifest"))
+            return TunePack(m, files - MANIFEST)
+        }
+    }
+}
+package xb.tune
+
+class TableEntry(val def: TableDef, val title: String, val level: Int)
+class GroupEntry(val name: String, val title: String, val tables: List<TableEntry>)
+
+/** è¡¨æ¸…å–®ï¼šä¾ç¾¤çµ„æŽ’å¥½ã€ä¾ç­‰ç´šèˆ‡æœå°‹å­—éŽæ¿¾ã€‚XB æ¡Œé¢ç‰ˆå·¦é‚Šçš„æ¸…å–®èˆ‡ ReX èª¿æ ¡é å…±ç”¨ã€‚ */
+object TableList {
+    /**
+     * [showAll]ï¼ä¹Ÿåˆ—é€²éšŽè¡¨ï¼ˆç­‰ç´š > 1ï¼‰ï¼›[include] å†ç¯©ï¼ˆä¾‹å¦‚ XB çš„ã€Œåªçœ‹ä¸åŒã€ã€ReX çš„ã€ŒECU ä¸Šè®€å¾—åˆ°ã€ï¼‰ã€‚
+     * é™„æŽ›çš„ MGU è¡¨ï¼šæª”æ¡ˆè£¡çš„é¡¯ç¤ºæ——æ¨™é–‹è‘—æ‰ç®—ä¸€èˆ¬è¡¨ï¼Œå¦å‰‡æ­¸åœ¨é€²éšŽè¡¨ï¼ˆSTX æ˜¯æ——æ¨™é—œè‘—å°±ä¸é¡¯ç¤ºï¼‰ã€‚
+     */
+    fun groups(tune: Tune, labels: Labels, lang: String, showAll: Boolean, query: String, include: (TableDef) -> Boolean = { true }): List<GroupEntry> {
+        val q = query.trim().lowercase()
+        val defs = tune.definitions.tables.values + (tune.attachedDefinitions?.tables?.values?.filter { tune.file.tables[it.absId]?.attached == true } ?: emptyList())
+        val byGroup = LinkedHashMap<String, MutableList<TableEntry>>()
+        for (d in defs) {
+            if (d.isEeprom || tune.rows(d.absId) == null) continue
+            val attached = tune.file.tables[d.absId]?.attached == true
+            val lv = if (attached) (if (tune.file.symgu?.visible == "1") 1 else 4) else (tune.level(d) ?: continue)
+            if (!showAll && lv > 1) continue
+            if (!include(d)) continue
+            val title = labels.shortName(d.absId, lang) ?: d.name
+            if (q.isNotEmpty() && !title.lowercase().contains(q) && !d.name.lowercase().contains(q) && d.absId.toString() != q) continue
+            byGroup.getOrPut(d.group) { ArrayList() }.add(TableEntry(d, title, lv))
+        }
+        val order = Platform.GROUP_ORDER
+        return byGroup.entries
+            .sortedBy { e -> order.indexOf(e.key).let { if (it < 0) order.size else it } }
+            .map { GroupEntry(it.key, labels.group(it.key, lang), it.value) }
+    }
+}

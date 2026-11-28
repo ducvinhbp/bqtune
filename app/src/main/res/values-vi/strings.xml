@@ -1,0 +1,331 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name" translatable="false">B\u00E1t Qu\u00E1i Tune</string>
+    <string name="share_import_label">Import to Bát Quái Tune demo mode</string>
+
+    <!-- 通用 -->
+    <string name="cancel">Hủy</string>
+    <string name="close">Đóng</string>
+    <string name="ok">Đồng ý</string>
+    <string name="save">Lưu</string>
+    <string name="delete">Xóa</string>
+    <string name="edit">Sửa</string>
+    <string name="search">Tìm kiếm</string>
+    <string name="loading">Đang tải…</string>
+    <string name="not_connected">Chưa kết nối</string>
+    <string name="connect">Kết nối</string>
+    <string name="disconnect">Ngắt kết nối</string>
+    <string name="import_from_file">Nhập từ tệp</string>
+    <string name="demo_mode">Chế độ Demo</string>
+    <string name="demo_short">Demo</string>
+    <string name="n_channels">%d kênh</string>
+
+    <!-- 分頁 -->
+    <string name="tab_dash">Đồng hồ</string>
+    <string name="tab_scope">Đồ thị</string>
+    <string name="tab_channels">Kênh</string>
+    <string name="tab_records">Ghi Log</string>
+    <string name="tab_more">Thêm</string>
+    <string name="dash_race">Đua</string>
+    <string name="dash_monitor">Giám sát</string>
+    <string name="dash_cruise">Hành trình</string>
+
+    <!-- 狀態 -->
+    <string name="st_connected">Đã kết nối</string>
+    <string name="st_connecting">Đang kết nối</string>
+    <string name="st_waiting">Đang chờ</string>
+    <string name="st_reconnecting">Đang kết nối lại</string>
+    <string name="rec_start">Ghi</string>
+    <string name="rec_stop">Dừng</string>
+
+    <!-- 首頁／匯入 -->
+    <string name="idle_title">Chưa kết nối</string>
+    <string name="idle_hint">Kết nối với ECU xe hoặc dùng thử chế độ Demo trước</string>
+    <string name="import_title">Nhập dữ liệu xe trước</string>
+    <string name="import_hint_xtune">Chọn tệp dữ liệu xe (ControlFile XML). Bạn chỉ cần làm một lần.</string>
+    <string name="import_hint_file">Chọn tệp dữ liệu xe (ControlFile XML). Bạn chỉ cần làm một lần.</string>
+    <string name="import_from_xtune">Nhập từ tệp</string>
+    <string name="xtune_missing">Nhập từ tệp</string>
+
+    <!-- 連線視窗 -->
+    <string name="conn_host">Địa chỉ IP ECU</string>
+    <string name="conn_finding">Đang tìm kiếm…</string>
+    <string name="conn_find">Tự động tìm ECU</string>
+    <string name="conn_not_found">Không tìm thấy ECU. Hãy đảm bảo điện thoại và xe đang chung mạng WiFi.</string>
+    <string name="conn_xtune_kicked">XTune trên máy tính sẽ bị ngắt kết nối khi ứng dụng đang kết nối.</string>
+    <string name="conn_password">Mật khẩu ECU (trống = mặc định 888888)</string>
+    <string name="conn_channels">Các kênh hiển thị</string>
+    <string name="conn_new_group">+ Nhóm kênh mới</string>
+    <string name="conn_fewer_faster">Ít kênh hơn giúp cập nhật nhanh hơn.</string>
+    <string name="conn_adv_show">Cài đặt nâng cao</string>
+    <string name="conn_adv_hide">Ẩn cài đặt nâng cao</string>
+    <string name="conn_bike_wifi">WiFi của ECU</string>
+    <string name="conn_wifi_name">Tên WiFi (trống = dùng WiFi hiện tại)</string>
+    <string name="conn_wifi_password">Mật khẩu WiFi</string>
+    <string name="conn_wifi_hint">Nếu thiết lập, ứng dụng sẽ nối WiFi ECU riêng và giữ mạng bình thường.</string>
+    <string name="conn_network">Mạng kết nối</string>
+    <string name="conn_bind_auto">Tự động</string>
+    <string name="conn_bind_wifi">Chỉ WiFi</string>
+    <string name="conn_bind_none">Bất kỳ</string>
+    <string name="conn_bind_hint">Chọn “Bất kỳ” nếu ECU đang kết nối vào điểm phát WiFi của điện thoại này.</string>
+    <string name="preset_all">Tất cả</string>
+    <string name="preset_default_name">Nhóm của tôi %d</string>
+
+    <!-- 通道組編輯 -->
+    <string name="group_new">Nhóm kênh mới</string>
+    <string name="group_edit">Sửa nhóm kênh</string>
+    <string name="group_name">Tên nhóm</string>
+    <string name="group_selected">Đã chọn %1$d / %2$d</string>
+    <string name="select_all">Tất cả</string>
+    <string name="select_none">Bỏ chọn</string>
+
+    <!-- 體驗模式 -->
+    <string name="demo_hint">Chọn một tệp nhật ký chạy xe để phát lại như đang kết nối xe thật.</string>
+    <string name="demo_builtin">▶ Chạy thử mẫu</string>
+    <string name="demo_empty">Chưa có nhật ký nào.</string>
+    <string name="demo_share_hint">You can also tap “Share” in XTune’s log list and choose Bát Quái Tune.</string>
+    <string name="demo_added">Đã thêm vào chế độ Demo: %s</string>
+    <string name="demo_import_failed">Nhập thất bại: %s</string>
+    <string name="err_read_file">Không thể đọc tệp</string>
+    <string name="err_zip_no_loga">Không tìm thấy tệp .loga trong gói nén</string>
+    <string name="err_not_loga">Đây không phải tệp nhật ký của XTune</string>
+    <string name="err_registry">Lỗi tải dữ liệu xe. Vui lòng nhập lại.</string>
+
+    <!-- 儀表 -->
+    <string name="pick_channel_replace">Thay thế bằng kênh nào?</string>
+    <string name="pick_channel_add">Thêm kênh nào?</string>
+    <string name="add_tile">+ Thêm</string>
+    <string name="reset_default">Đặt lại</string>
+    <string name="remove">Xóa</string>
+    <string name="fun_active">BẬT</string>
+    <string name="fun_readonly_toast">Switch %s in XTune. Long-press to change this button.</string>
+    <string name="fun_dialog_title">Nút chức năng nhanh</string>
+    <string name="fun_in_use">Đang được dùng bởi nút kia</string>
+
+    <!-- 示波 -->
+    <string name="scope_paused">Đã tạm dừng</string>
+    <string name="scope_pause">Tạm dừng</string>
+    <string name="scope_pick">Kênh</string>
+    <string name="scope_waiting">Đang chờ dữ liệu…</string>
+    <string name="scope_window">%d giây gần nhất</string>
+    <string name="scope_pick_title">Chọn kênh (tối đa 6)</string>
+
+    <!-- 通道 -->
+    <string name="ch_search">Tìm kiếm kênh</string>
+    <string name="ch_with_flags">Bao gồm cờ trạng thái</string>
+    <string name="ch_only_on">Chỉ kênh đang bật</string>
+    <string name="ch_count">%d mục</string>
+    <string name="ch_sensor_not_ready">Cảm biến chưa sẵn sàng</string>
+
+    <!-- 紀錄 -->
+    <string name="rec_recording">● Đang ghi Log</string>
+    <string name="rec_mark">Đánh dấu</string>
+    <string name="rec_mark_text">Dấu mốc %d</string>
+    <string name="rec_mark_short">Mốc</string>
+    <string name="rec_marks">Các mốc: %s</string>
+    <string name="rec_stop_recording">Dừng ghi Log</string>
+    <string name="rec_list">Danh sách bản ghi (%d)</string>
+    <string name="rec_unfinished">%.1f MB · Not closed properly, data kept</string>
+    <string name="rec_in_progress">Đang ghi</string>
+    <string name="rec_share_all">Chia sẻ tất cả</string>
+    <string name="rec_share_loga">Chia sẻ loga</string>
+    <string name="rec_share_title">Chia sẻ bản ghi</string>
+    <string name="rec_share_text">Sharing removes the ECU password, ECU serial and identity codes, device name and GPS location. Full diagnostic keeps ECU identity and location (the password is always removed); send it only to people you trust.</string>
+    <string name="rec_share_public">Chia sẻ</string>
+    <string name="rec_share_full">Chẩn đoán đầy đủ</string>
+    <string name="rec_pack_xbl">Đóng gói .xbl</string>
+    <string name="rec_pack_title">Đóng gói thành .xbl</string>
+    <string name="rec_pack_text">Packs the whole recording (raw frames, loga, events, writes to the ECU) and the vehicle model into one compressed .xbl that XenoBrex opens. Share removes the ECU password, ECU serial and identity codes, device name and GPS location. Full diagnostic keeps ECU identity and location (the password is always removed); send it only to people you trust.</string>
+    <string name="rec_delete_title">Xóa %s?</string>
+    <string name="rec_delete_text">Thao tác này không thể hoàn tác.</string>
+
+    <!-- 更多 -->
+    <string name="more_malf">Mã lỗi</string>
+    <string name="more_diag">Chẩn đoán</string>
+    <string name="more_settings">Cài đặt</string>
+    <string name="malf_now">Lỗi hiện tại</string>
+    <string name="malf_none">Không có lỗi ✓</string>
+    <string name="malf_seen">Lỗi ghi nhận trong phiên (%d)</string>
+    <string name="malf_first">%1$s · lần đầu %2$s</string>
+    <string name="malf_hint">Mã lỗi được báo từ ECU của xe.</string>
+    <string name="malf_flags">Cờ trạng thái (%d)</string>
+    <string name="malf_flags_hint">Các bit trạng thái nội bộ của ECU, không phải mã lỗi.</string>
+
+    <!-- 設定 -->
+    <string name="set_look">Giao diện</string>
+    <string name="set_look_hint">Giao diện tối dịu mắt ban đêm; giao diện sáng dễ nhìn ngoài nắng.</string>
+    <string name="set_dash">Đồng hồ hiển thị</string>
+    <string name="set_rpm_max">Thang đo vòng tua</string>
+    <string name="set_show_gear">Hiển thị cấp số</string>
+    <string name="set_keep_screen">Giữ màn hình sáng khi kết nối</string>
+    <string name="set_background">Chạy nền</string>
+    <string name="set_run_after_close">Tiếp tục chạy khi vuốt đóng ứng dụng</string>
+    <string name="set_run_after_close_hint">Khi tắt, vuốt đóng ứng dụng sẽ ngắt kết nối ngay lập tức.</string>
+    <string name="set_idle_stop">Tự động ngắt kết nối khi tắt máy</string>
+    <string name="set_minutes">%d phút</string>
+    <string name="set_never">Không bao giờ</string>
+    <string name="set_sync">Đồng bộ máy tính</string>
+    <string name="set_sync_enable">Gửi dữ liệu trực tiếp khi kết nối</string>
+    <string name="set_sync_addr">Địa chỉ máy tính</string>
+    <string name="set_vehicle">Dữ liệu xe</string>
+    <string name="set_vehicle_count">Đã nhập %d kênh</string>
+    <string name="set_reimport">Nhập lại</string>
+    <string name="set_vehicle_builtin">Built-in definitions: %1$s, %2$d channels. Switches automatically to match the connected ECU.</string>
+    <string name="set_vehicle_import">Nhập ControlFile XML (tùy chọn)</string>
+    <string name="set_vehicle_use_builtin">Dùng định nghĩa có sẵn</string>
+    <string name="set_about">Thông tin</string>
+    <string name="set_about_readonly">Ứng dụng chỉ ghi dữ liệu xuống ECU khi bạn bấm nút điều khiển hoặc mở tinh chỉnh trực tiếp ở mục Tune.</string>
+    <string name="theme_emerald">Ngọc lục bảo (Tối)</string>
+    <string name="theme_ruby">Hồng ngọc (Tối)</string>
+    <string name="theme_topaz">Hoàng ngọc (Sáng)</string>
+    <string name="theme_system">Theo hệ thống</string>
+
+    <!-- 診斷（技術用語） -->
+    <string name="diag_connection">Kết nối</string>
+    <string name="diag_od_read">Đọc đối tượng (OD)</string>
+    <string name="diag_block">Khối (Block)</string>
+    <string name="diag_normal">Thường</string>
+    <string name="diag_reading">Đang đọc…</string>
+    <string name="diag_read">Đọc</string>
+    <string name="diag_dev_name">Thiết bị</string>
+    <string name="diag_hw">Phần cứng</string>
+    <string name="diag_sw">Phần mềm</string>
+    <string name="diag_frames">Khung truyền gần đây</string>
+    <string name="diag_events">Nhật ký sự kiện</string>
+    <string name="diag_sync_on">Đã kết nối</string>
+    <string name="diag_sync_off">Chưa kết nối</string>
+
+    <!-- 通知 -->
+    <string name="notif_channel">Bát Quái Tune connection</string>
+    <string name="notif_connecting">Connecting…</string>
+    <string name="notif_waiting">Waiting for the bike…</string>
+    <string name="notif_reconnecting">Reconnecting…</string>
+    <string name="notif_recording">· Recording</string>
+    <string name="notif_stop">Dừng</string>
+
+    <!-- 匯入錯誤 -->
+    <string name="err_no_key">This file is not a ControlFile.</string>
+    <string name="err_not_controlfile">This file is not a ControlFile.</string>
+    <string name="err_xtune_no_asset">This file is not a ControlFile.</string>
+    <string name="err_no_wifi">Not connected to WiFi</string>
+    <string name="set_gps">Định vị GPS</string>
+    <string name="set_gps_enable">Sử dụng GPS của điện thoại</string>
+    <string name="set_gps_hint">Records your position and GPS speed into the log (same columns as XTune). Works without a GPS module on the bike.</string>
+    <string name="set_gps_speed">Hiển thị tốc độ GPS trên đồng hồ</string>
+    <string name="set_auto_record">Tự động ghi log khi kết nối</string>
+    <string name="ctl_on">%s on</string>
+    <string name="ctl_off">%s off</string>
+    <string name="ctl_map_ok">Switched to %s</string>
+    <string name="ctl_needs_login">%s: restricted (correct ECU password required)</string>
+    <string name="ctl_not_licensed">%s: restricted (not enabled on this ECU)</string>
+    <string name="ctl_refused">%s: refused by the ECU (%s)</string>
+    <string name="ctl_error">%s: %s</string>
+    <string name="ctl_not_connected">%s: not connected</string>
+    <string name="ctl_demo">%s: demo mode doesn\'t send to the ECU</string>
+    <string name="ctl_unverified">%1$s: not verified on %2$s yet, nothing sent</string>
+    <string name="at_confirm_title">Bật Auto Tune?</string>
+    <string name="at_confirm_body">Auto Tune cho phép ECU tự hiệu chỉnh xăng theo cảm biến O2 Wideband khi chạy xe. Bạn muốn bật chứ?</string>
+    <string name="at_confirm_ok">Bật ngay</string>
+    <string name="tab_monitor">Giám sát</string>
+    <string name="tab_map">Tinh chỉnh</string>
+    <string name="map_none">No map definitions yet. Sync with XenoBrex on your computer to get them, or import a file exported with xbrex sync mapdefs.</string>
+    <string name="map_import">Nhập định nghĩa bản đồ</string>
+    <string name="map_import_bad">Not map definitions: %1$s</string>
+    <string name="map_source">%1$s C%2$s · %3$d tables (from XenoBrex)</string>
+    <string name="map_connect">Kết nối với ECU để đọc bảng này</string>
+    <string name="map_read_failed">Could not read the table: %1$s</string>
+    <string name="map_login_failed">The ECU rejected the password, so tables can’t be read. Check the ECU password in Connect → Advanced settings.</string>
+    <string name="map_reading">Đang đọc từ ECU…</string>
+    <string name="map_retry">Thử lại</string>
+    <string name="map_no_live">Không có dữ liệu trực tiếp</string>
+    <string name="map_shape">%1$d × %2$d</string>
+    <string name="map_stored">(%1$d × %2$d stored)</string>
+    <string name="map_reread">Đọc lại</string>
+    <string name="map_close">Đóng</string>
+    <string name="map_pick">Danh sách bảng</string>
+    <string name="map_search">Tìm kiếm</string>
+    <string name="sync_unpaired">Pair with XenoBrex on your computer: in XenoBrex open Settings → Phone sync → Pair a phone, then enter the computer\'s address above and the code it shows.</string>
+    <string name="sync_code">Pairing code</string>
+    <string name="sync_pair">Pair</string>
+    <string name="sync_pairing">Pairing…</string>
+    <string name="sync_paired">Paired with %1$s</string>
+    <string name="sync_unpair">Unpair</string>
+    <string name="sync_now">Sync now</string>
+    <string name="sync_running">Syncing %1$d / %2$d…</string>
+    <string name="sync_done">Sent %1$d, %2$d already there.</string>
+    <string name="sync_failed_n">%1$d failed.</string>
+    <string name="sync_defs_ok">Map definitions updated.</string>
+    <string name="sync_defs_none">No map definitions: %1$s</string>
+    <string name="sync_hint">Sends recordings the computer doesn\'t have and gets map definitions and the tune pack.</string>
+    <string name="sync_err_no_pairing">The computer isn\'t pairing. In XenoBrex press Pair a phone first.</string>
+    <string name="sync_err_bad_code">Wrong pairing code.</string>
+    <string name="sync_err_forgotten">The computer doesn\'t know this phone any more. Unpair and pair again.</string>
+    <string name="sync_err_other_pc">That address is a different computer. Unpair to pair with it.</string>
+    <string name="sync_err_other">Sync failed: %1$s</string>
+    <!-- 即時調校（1.0） -->
+    <string name="tune_mode_features">Tính năng</string>
+    <string name="tune_mode_tables">Tất cả bảng</string>
+    <string name="tune_page_wip">Official page coming</string>
+    <string name="tune_page_tables">Plain table view for now</string>
+    <string name="tune_range_hint">Range %1$s – %2$s</string>
+    <string name="sync_tunepack_none">No tune pack: %1$s</string>
+    <string name="sync_tunepack_ok">Tune pack updated.</string>
+    <string name="tune_title">Tinh chỉnh trực tiếp</string>
+    <string name="tune_intro">Khi bắt đầu, ứng dụng sẽ đọc toàn bộ ECU và lưu bản sao lưu để khôi phục chỉ với một chạm.</string>
+    <string name="tune_opening">Đang kiểm tra đời ECU và phiên bản…</string>
+    <string name="tune_reading">Đang đọc ECU: %1$d / %2$d bảng</string>
+    <string name="tune_no_pack">No tune pack for this ECU (%1$s, Table ID %2$s) yet. Open XenoBrex on the computer and run Sync now here; it sends the pack for the ECU you last connected to.</string>
+    <string name="tune_failed">Tuning did not start: %1$s</string>
+    <string name="tune_start">Bắt đầu tinh chỉnh</string>
+    <string name="tune_connect_first">Vui lòng kết nối với ECU trước.</string>
+    <string name="tune_packs_none">No tune packs on this phone.</string>
+    <string name="tune_packs">Tune packs on this phone: %1$s</string>
+    <string name="tune_view_only">Chỉ xem bản đồ</string>
+    <string name="tune_no_tables">Không có bảng nào chỉnh sửa được trên ECU này.</string>
+    <string name="tune_edit_done">%1$s: đã sửa %2$d ô</string>
+    <string name="tune_edit_refused">%1$s chưa thực hiện: %2$s</string>
+    <string name="tune_on">Bật</string>
+    <string name="tune_off">Tắt</string>
+    <string name="tune_sel_count">%1$d ô</string>
+    <string name="tune_step">Bước nhảy</string>
+    <string name="tune_range">Phạm vi</string>
+    <string name="tune_undo">Hoàn tác</string>
+    <string name="tune_undone">Đã hoàn tác; ECU đã cập nhật lại.</string>
+    <string name="tune_read_all">Đọc tất cả</string>
+    <string name="tune_read_changed">Đã đọc từ ECU; bảng đang hiển thị giá trị thực tế trên ECU.</string>
+    <string name="tune_read_same">Đã đọc từ ECU; dữ liệu trùng khớp.</string>
+    <string name="tune_read_failed">Không thể đọc từ ECU: %1$s</string>
+    <string name="tune_write_all">Ghi tất cả</string>
+    <string name="tune_write_sent">Đã gửi toàn bộ các hàng của bảng này xuống ECU.</string>
+    <string name="tune_show_advanced">Hiện bảng nâng cao</string>
+    <string name="tune_hide_advanced">Ẩn bảng nâng cao</string>
+    <string name="tune_restore">Khôi phục gốc</string>
+    <string name="tune_stop">Dừng tinh chỉnh</string>
+    <string name="tune_step_title">Step for %1$s</string>
+    <string name="tune_mul_title">Multiply by</string>
+    <string name="tune_set_title">Set to</string>
+    <string name="tune_restore_confirm">Write the backup taken when tuning started (%1$s) back to the ECU, table by table. Tables you changed go back to the ECU values from that moment.</string>
+    <string name="tune_restored">Wrote %1$d tables back to the ECU.</string>
+    <string name="tune_stop_confirm">Send anything not sent yet and stop tuning. The ECU keeps the values written so far and saves them when the ignition is switched off.</string>
+    <string name="tune_state_locked">Không có trên ECU này; đã khóa</string>
+    <string name="tune_state_synced">Đã đồng bộ với ECU</string>
+    <string name="tune_state_pending">Đã sửa; sẽ gửi sau khi dừng</string>
+    <string name="tune_state_writing">Đang ghi xuống ECU…</string>
+    <string name="tune_state_refused">ECU từ chối bảng này (%1$s); đã khóa</string>
+    <string name="tune_state_mismatch">%1$d ô đọc lại bị lệch; đang hiển thị giá trị thực trên ECU</string>
+    <string name="tune_state_range">%1$d ô vượt ngưỡng an toàn; không gửi</string>
+    <string name="tune_state_failed">Chưa xác nhận (%1$s); sẽ gửi lại ở lần sửa tiếp theo</string>
+    <string name="tune_ok">Đồng ý</string>
+    <string name="tune_err_login">The ECU did not accept the password; check Connection → Advanced.</string>
+    <string name="tune_err_version">ECU is %1$s but the tune pack is V%2$d C%3$d</string>
+    <string name="tune_err_dropped">The connection dropped, so tuning stopped. Start again to read the ECU again.</string>
+    <string name="tune_err_pack">The tune pack does not match its own template; sync it again from XenoBrex.</string>
+    <string name="tune_err_backup">The backup of the ECU could not be saved, so tuning did not start.</string>
+    <string name="tune_restore_failed">Restored %1$d tables; %2$d could not be confirmed: %3$s</string>
+</resources>
+
+
+
+
+
+
