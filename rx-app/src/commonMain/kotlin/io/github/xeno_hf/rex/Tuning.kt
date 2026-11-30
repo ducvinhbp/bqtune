@@ -125,7 +125,20 @@ class Tuning(private val repo: Repo, private val scope: CoroutineScope) {
             var controlXml = if (Fs.exists(repo.platform.xmlCache)) Fs.readText(repo.platform.xmlCache) else ""
             var defs = runCatching { xb.tune.Definitions.parse(controlXml) }.getOrNull()
             if (defs == null || defs.tables.isEmpty()) {
-                controlXml = rx.defs.BuiltinDefs.text("S3")
+                controlXml = """<?xml version="1.0" encoding="utf-8"?>
+<ECUControlFile>
+<ControlFileSerial sn="S3_BUILTIN"/>
+<Parameters>
+<Tab name="FuelBase" absid="26"><Tinf>26,12,1,1,0,0,Dyna-26-RPM,TPS_Percent,100,0,1,1,0,_,u,Fuel,1,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_</Tinf><Ver c_version="72" status="Enable"><Model name="AMX" mid="1">1</Model></Ver></Tab>
+<Tab name="TPS_Percent" absid="34"><Tinf>34,11,1,1,0,0,0,0,100,0,1,1,0,_,u,Fuel,1,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_</Tinf><Ver c_version="72" status="Enable"><Model name="AMX" mid="1">1</Model></Ver></Tab>
+<Tab name="AFR_WBO2" absid="55"><Tinf>55,1,1,1,0,0,0,0,25.5,0,1,100,0,_,u,Fuel,1,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_</Tinf><Ver c_version="72" status="Enable"><Model name="AMX" mid="1">1</Model></Ver></Tab>
+<Tab name="AFR_Target" absid="20"><Tinf>20,1,1,1,0,0,0,0,25.5,0,1,10,0,_,u,Fuel,1,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_</Tinf><Ver c_version="72" status="Enable"><Model name="AMX" mid="1">1</Model></Ver></Tab>
+<Tab name="SA" absid="25"><Tinf>25,1,1,2,0,0,0,0,127,-180,1,4,1024,_,u,Spark,1,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_</Tinf><Ver c_version="72" status="Enable"><Model name="AMX" mid="1">1</Model></Ver></Tab>
+<Tab name="T_Eng" absid="33"><Tinf>33,1,1,1,0,0,0,0,227,-28,1,1,28,_,u,Engine,1,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_</Tinf><Ver c_version="72" status="Enable"><Model name="AMX" mid="1">1</Model></Ver></Tab>
+<Tab name="Cyl1_Comn_FuelPW" absid="35"><Tinf>35,1,1,2,0,0,0,0,262,0,1,250,0,_,u,Fuel,1,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_</Tinf><Ver c_version="72" status="Enable"><Model name="AMX" mid="1">1</Model></Ver></Tab>
+<Tab name="GearNum" absid="130"><Tinf>130,1,1,1,0,0,0,0,6,0,1,1,0,_,u,Vehicle,1,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_</Tinf><Ver c_version="72" status="Enable"><Model name="AMX" mid="1">1</Model></Ver></Tab>
+</Parameters>
+</ECUControlFile>""".trimIndent()
                 defs = xb.tune.Definitions.parse(controlXml)
             }
             val scales = runCatching { xb.tune.ScaleData.parse("<ScaleData></ScaleData>") }.getOrElse { xb.tune.ScaleData("1", emptyMap()) }
@@ -151,7 +164,7 @@ $sb
 </AMC_File>""".trimIndent()
             val tf = xb.tune.TuneFile.parse(templateXml)
             val tune = xb.tune.Tune(defs, scales, tf, null)
-            val sn = defs.serial ?: ""
+            val sn = defs.serial.ifBlank { "S3_BUILTIN" }
             val files = mapOf(
                 xb.tune.TunePack.MANIFEST to "format=rx-tunepack-1\nplatform=S3\nmap_type=AMX\nc=72\ntable_id=01_31_10_01\nserial=$sn\napp=BatQuaiTune\n",
                 xb.tune.TunePack.CONTROL to controlXml,
