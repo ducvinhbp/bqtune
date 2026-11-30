@@ -122,8 +122,12 @@ class Tuning(private val repo: Repo, private val scope: CoroutineScope) {
 
     private fun createFallbackOpenedTune(): xb.tune.TunePack.Opened? {
         return runCatching {
-            val controlXml = if (Fs.exists(repo.platform.xmlCache)) Fs.readText(repo.platform.xmlCache) else rx.defs.BuiltinDefs.text("S3")
-            val defs = xb.tune.Definitions.parse(controlXml)
+            var controlXml = if (Fs.exists(repo.platform.xmlCache)) Fs.readText(repo.platform.xmlCache) else ""
+            var defs = runCatching { xb.tune.Definitions.parse(controlXml) }.getOrNull()
+            if (defs == null || defs.tables.isEmpty()) {
+                controlXml = rx.defs.BuiltinDefs.text("S3")
+                defs = xb.tune.Definitions.parse(controlXml)
+            }
             val scales = runCatching { xb.tune.ScaleData.parse("<ScaleData></ScaleData>") }.getOrElse { xb.tune.ScaleData("1", emptyMap()) }
             val sb = StringBuilder()
             for ((id, def) in defs.tables) {
