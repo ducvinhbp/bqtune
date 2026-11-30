@@ -16,7 +16,7 @@ object TableList {
         for (d in defs) {
             if (d.isEeprom || tune.rows(d.absId) == null) continue
             val attached = tune.file.tables[d.absId]?.attached == true
-            val lv = if (attached) (if (tune.file.symgu?.visible == "1") 1 else 4) else (tune.level(d) ?: continue)
+            val lv = if (attached) (if (tune.file.symgu?.visible == "1") 1 else 4) else (tune.level(d) ?: 1)
             if (!showAll && lv > 1) continue
             if (!include(d)) continue
             val title = labels.shortName(d.absId, lang) ?: d.name
