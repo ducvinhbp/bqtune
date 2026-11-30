@@ -40,7 +40,12 @@ object TunePackZip {
     }
 
     fun buildFromLocalBytes(pack: DefinitionPack, container: TuneContainer?, raw: ByteArray, app: String): Pair<String, ByteArray> {
-        val decrypted = if (TuneContainer.looksEncrypted(raw)) (container ?: throw NoPack("Missing keys")).decrypt(raw) else raw
+        val decrypted = if (TuneContainer.looksEncrypted(raw)) {
+            if (container == null) throw NoPack("Tệp map .asx2 này bị mã hóa. Bạn cần Import tệp APK aRacer trong Cài Đặt để tự động bóc tách chìa khóa giải mã.")
+            runCatching { container.decrypt(raw) }.getOrElse {
+                throw NoPack("Không thể giải mã tệp map V9.asx2 do tệp dùng bộ khóa mã hóa aRacer V9 mới. Hãy nạp tệp APK aRacer mới nhất trong Cài Đặt để cập nhật chìa khóa V9.")
+            }
+        } else raw
         val template = decrypted.toString(Charsets.UTF_8).removePrefix("\uFEFF")
         val tf = TuneFile.parse(template)
         return "${tf.mapType.trim()}_${tf.tableId.trim()}" to packTemplate(pack, template, app)
