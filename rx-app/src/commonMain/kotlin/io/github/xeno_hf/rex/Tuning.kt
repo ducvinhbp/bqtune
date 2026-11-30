@@ -125,6 +125,12 @@ class Tuning(private val repo: Repo, private val scope: CoroutineScope) {
             val controlXml = if (Fs.exists(repo.platform.xmlCache)) Fs.readText(repo.platform.xmlCache) else rx.defs.BuiltinDefs.text("S3")
             val defs = xb.tune.Definitions.parse(controlXml)
             val scales = runCatching { xb.tune.ScaleData.parse("<ScaleData></ScaleData>") }.getOrElse { xb.tune.ScaleData("1", emptyMap()) }
+            val sb = StringBuilder()
+            for ((id, def) in defs.tables) {
+                val count = maxOf(1, def.storedRows * def.storedColumns)
+                val valStr = List(count) { "0" }.joinToString(",")
+                sb.append("        <Table absid=\"$id\" name=\"${def.name}\">$valStr</Table>\n")
+            }
             val templateXml = """<?xml version="1.0" encoding="utf-8"?>
 <AMC_File>
     <MapType>AMX</MapType>
@@ -136,21 +142,7 @@ class Tuning(private val repo: Repo, private val scope: CoroutineScope) {
     <CarNote>ReX Stock</CarNote>
     <IOConfig>0</IOConfig>
     <TableValue>
-        <Table absid="26" name="FuelBase">0,0,0,0,0,0,0,0,0,0,0,0</Table>
-        <Table absid="34" name="TPS_Percent">0,10,20,30,40,50,60,70,80,90,100</Table>
-        <Table absid="55" name="AFR_WBO2">13.2,13.2,13.2,13.2,13.2,13.2</Table>
-        <Table absid="20" name="AFR_Target">13.2,13.2,13.2,13.2,13.2,13.2</Table>
-        <Table absid="25" name="SA">15,15,15,15,15,15</Table>
-        <Table absid="33" name="T_Eng">85,85,85,85,85,85</Table>
-        <Table absid="35" name="Cyl1_Comn_FuelPW">2.5,2.5,2.5,2.5,2.5,2.5</Table>
-        <Table absid="130" name="GearNum">1,2,3,4,5,6</Table>
-        <Table absid="926" name="CalItem_GearFuel_1">0,0,0,0,0,0</Table>
-        <Table absid="927" name="CalItem_GearFuel_2">0,0,0,0,0,0</Table>
-        <Table absid="928" name="CalItem_GearFuel_3">0,0,0,0,0,0</Table>
-        <Table absid="929" name="CalItem_GearFuel_4">0,0,0,0,0,0</Table>
-        <Table absid="930" name="CalItem_GearFuel_5">0,0,0,0,0,0</Table>
-        <Table absid="931" name="CalItem_GearFuel_6">0,0,0,0,0,0</Table>
-        <Table absid="61" name="Acc_Fuel_Mult">0,0,0,0,0,0</Table>
+$sb
     </TableValue>
 </AMC_File>""".trimIndent()
             val tf = xb.tune.TuneFile.parse(templateXml)
