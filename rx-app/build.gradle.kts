@@ -60,9 +60,13 @@ kotlin {
     if (!iosOnly) androidTarget {
         compilerOptions.jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17)
     }
-    // iOSï¼šæ•´å€‹å…±ç”¨å±¤è¼¸å‡ºæˆ RexKit.frameworkï¼Œçµ¦ rx-ios çš„ Swift é€²å…¥é»žç”¨
+    // iOS: RexKit.framework for Swift entry point
     listOf(iosArm64()).forEach {
-        it.binaries.framework { baseName = "RexKit"; isStatic = false }
+        it.binaries.framework {
+            baseName = "RexKit"
+            isStatic = false
+            freeCompilerArgs += "-Xbinary=bundleId=io.github.xeno_hf.rex.shared"
+        }
     }
 
     sourceSets {
