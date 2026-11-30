@@ -310,11 +310,11 @@ internal fun AiSmartAutoTuneScreen(work: Tuning.Work) {
             val liveLay = liveSnap?.layout
             val absidRpm = 26; val absidTps = 34; val absidAp = 45; val absidGear = liveLay?.entryDefs?.firstOrNull { !it.isBitContainer && (it.absid in setOf(130, 65, 90) || it.name.contains("Gear", true)) }?.absid ?: 130
 
-            val curLiveTemp = (if (liveLay != null && liveSnap != null) liveLay.physical(33, liveSnap.raw) else null) ?: 85.0
-            val curLiveRpm = (if (liveLay != null && liveSnap != null) liveLay.physical(absidRpm, liveSnap.raw) else null) ?: 0.0
-            val curLiveTps = (if (liveLay != null && liveSnap != null) liveLay.physical(absidTps, liveSnap.raw) else null) ?: 0.0
-            val curLiveAp = (if (liveLay != null && liveSnap != null) liveLay.physical(absidAp, liveSnap.raw) else null) ?: 0.0
-            val curLiveGear = (if (liveLay != null && liveSnap != null) liveLay.physical(absidGear, liveSnap.raw) else null) ?: 0.0
+            val curLiveTemp = (if (liveLay != null) liveLay.physical(33, liveSnap.raw) else null) ?: 85.0
+            val curLiveRpm = (if (liveLay != null) liveLay.physical(absidRpm, liveSnap.raw) else null) ?: 0.0
+            val curLiveTps = (if (liveLay != null) liveLay.physical(absidTps, liveSnap.raw) else null) ?: 0.0
+            val curLiveAp = (if (liveLay != null) liveLay.physical(absidAp, liveSnap.raw) else null) ?: 0.0
+            val curLiveGear = (if (liveLay != null) liveLay.physical(absidGear, liveSnap.raw) else null) ?: 0.0
 
             val xInLive = if (activeIdx == 4) curLiveTemp else if (xIsRpm) curLiveRpm else (if (activeIdx == 5) curLiveAp else curLiveTps)
             val liveGearInt = kotlin.math.round(curLiveGear).toInt(); LaunchedEffect(activeIdx, liveGearInt, reviewMode) { if (activeIdx == 6 && !reviewMode && liveGearInt in 1..6 && gearIdx != liveGearInt - 1) { gearIdx = liveGearInt - 1 } }
