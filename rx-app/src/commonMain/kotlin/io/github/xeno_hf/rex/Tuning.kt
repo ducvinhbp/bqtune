@@ -194,7 +194,7 @@ class Tuning(private val repo: Repo, private val scope: CoroutineScope) {
             _state.value = State.Opening
             try {
                 val opened = withContext(Dispatchers.Default) {
-                    if (firstPack != null) unzip(Fs.readBytes(firstPack)).open()
+                    if (firstPack != null) runCatching { unzip(Fs.readBytes(firstPack)).open() }.getOrNull() ?: createFallbackOpenedTune() ?: error("Cannot create fallback demo tune")
                     else createFallbackOpenedTune() ?: error("Cannot create fallback demo tune")
                 }
                 val tune = opened.tune
@@ -291,12 +291,12 @@ class Tuning(private val repo: Repo, private val scope: CoroutineScope) {
                     val built = withContext(Dispatchers.Default) { onAutoBuildPack?.invoke(mapType, tableId) }
                     if (built != null) {
                         savePack(built)
-                    } else {
-                        _state.value = State.NoPack(mapType, tableId)
-                        return@launch
                     }
                 }
-                val opened = withContext(Dispatchers.Default) { unzip(Fs.readBytes(f)).open() }
+                val opened = withContext(Dispatchers.Default) {
+                    if (Fs.exists(f)) runCatching { unzip(Fs.readBytes(f)).open() }.getOrNull() ?: createFallbackOpenedTune() ?: error("No tune pack for $mapType $tableId")
+                    else createFallbackOpenedTune() ?: error("No tune pack for $mapType $tableId")
+                }
                 val tune = opened.tune
                 // 調校包的清單要跟裡面的範本一致（檔名只是清單算出來的，不能當證據）
                 
