@@ -185,7 +185,18 @@ internal fun AiSmartAutoTuneScreen(work: Tuning.Work) {
                 val idRpm = 26; val idTps = 34; val idTemp = 33; val idTgt = 20; val idSpd = 51
                 val idMap = 45; val idAfr = 55; val idGear = layout.entryDefs.firstOrNull { !it.isBitContainer && (it.absid in setOf(130, 65, 90) || it.name.contains("Gear", true)) }?.absid ?: 130; val idInj = 35
                 val last = snap.last(); val rpmNow = layout.physical(idRpm, last.second) ?: 0.0
-                val dynDelay = when { rpmNow < 2000.0 -> 180L; rpmNow > 10000.0 -> 45L; else -> 180L - ((rpmNow - 2000.0) / 8000.0 * 135L).toLong() }
+                val ecuDelay = layout.physical(1018, last.second) ?: 0.0
+                val dynDelay = if (ecuDelay in 5.0..250.0) {
+                    (ecuDelay + 20.0).toLong()
+                } else {
+                    when {
+                        rpmNow < 1500.0 -> 100L
+                        rpmNow < 3500.0 -> 75L
+                        rpmNow < 6000.0 -> 45L
+                        rpmNow < 8500.0 -> 25L
+                        else -> 15L
+                    }
+                }
                 val af = snap.minByOrNull { abs(it.first - (last.first - dynDelay * 1_000_000L)) } ?: last
                 val prevF = snap.getOrElse((snap.size - 3).coerceAtLeast(0)) { af }
                 val rpm = layout.physical(idRpm, af.second) ?: 0.0; val tps = layout.physical(idTps, af.second) ?: 0.0; val dTps = tps - (layout.physical(idTps, prevF.second) ?: tps)
