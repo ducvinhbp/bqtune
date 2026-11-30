@@ -56,8 +56,16 @@ class TuneFile private constructor(
         fun parse(xml: String): TuneFile {
             val root = Xml.parse(xml)
             if (root.name != "AMC_File") throw IllegalArgumentException("Not a tune file: root element is ${root.name}")
-            fun text(name: String): String = root.child(name)?.innerText
-                ?: throw IllegalArgumentException("Tune file is missing $name")
+            fun textOpt(vararg names: String): String? {
+                for (n in names) {
+                    val child = root.child(n) 
+                        ?: root.children.firstOrNull { it.name.replace("_", "").equals(n.replace("_", ""), ignoreCase = true) }
+                    if (child != null) return child.innerText
+                }
+                return null
+            }
+            fun text(vararg names: String): String = textOpt(*names)
+                ?: throw IllegalArgumentException("Tune file is missing ${names.joinToString("/")}")
 
             val tables = LinkedHashMap<Int, RawTable>()
             val duplicates = ArrayList<Int>()
@@ -102,14 +110,14 @@ class TuneFile private constructor(
             return TuneFile(
                 source = xml,
                 root = root,
-                mapType = text("MAP_Type"),
-                vCode = text("V_Code").trim().toInt(),
-                cCode = text("C_Code").trim().toInt(),
-                aCode = text("A_Code").trim().toInt(),
-                tableId = text("Table_ID"),
-                lastSaveTime = text("LastSaveTime"),
-                carNote = text("CarNote"),
-                ioConfig = text("IO_Config"),
+                mapType = text("MAP_Type", "MapType"),
+                vCode = text("V_Code", "VCode").trim().toInt(),
+                cCode = text("C_Code", "CCode").trim().toInt(),
+                aCode = textOpt("A_Code", "ACode")?.trim()?.toIntOrNull() ?: 0,
+                tableId = text("Table_ID", "TableID"),
+                lastSaveTime = textOpt("LastSaveTime") ?: "",
+                carNote = textOpt("CarNote") ?: "",
+                ioConfig = textOpt("IO_Config", "IOConfig") ?: "0",
                 tables = tables,
                 duplicateIds = duplicates,
                 symgu = symgu,
