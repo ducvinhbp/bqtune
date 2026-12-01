@@ -7,7 +7,7 @@ if [ "${1:-device}" != device ]; then
   echo "Usage: $0 device" >&2
   exit 2
 fi
-./gradlew --no-daemon -q -Prx.iosOnly=true :rx-app:linkReleaseFrameworkIosArm64
+./gradlew --no-daemon -Prx.iosOnly=true :rx-app:linkReleaseFrameworkIosArm64 --stacktrace
 FW=rx-app/build/bin/iosArm64/releaseFramework/RexKit.framework
 OUT=rx-ios/build/ReX.app
 rm -rf "$OUT"

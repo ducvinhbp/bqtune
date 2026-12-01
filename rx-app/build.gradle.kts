@@ -65,7 +65,7 @@ kotlin {
         it.binaries.framework {
             baseName = "RexKit"
             isStatic = false
-            freeCompilerArgs += "-Xbinary=bundleId=io.github.xeno_hf.rex.shared"
+            binaryOption("bundleId", "io.github.xeno_hf.rex.shared")
         }
     }
 
