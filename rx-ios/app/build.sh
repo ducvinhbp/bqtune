@@ -28,8 +28,10 @@ cp rx-ios/app/Assets.xcassets/AppIcon.appiconset/icon-1024.png "$OUT/AppIcon60x6
 cp rx-ios/app/Assets.xcassets/AppIcon.appiconset/icon-1024.png "$OUT/AppIcon76x76@2x~ipad.png"
 cp rx-ios/app/Assets.xcassets/AppIcon.appiconset/icon-1024.png "$OUT/AppIcon.png"
 RES_PKG=$(sed -n 's/.*packageOfResClass = "\(.*\)".*/\1/p' rx-app/build.gradle.kts)
-mkdir -p "$OUT/compose-resources/composeResources/$RES_PKG"
-cp -R rx-app/build/generated/compose/resourceGenerator/preparedResources/commonMain/composeResources/. "$OUT/compose-resources/composeResources/$RES_PKG/"
+if [ -d "rx-app/build/generated/compose/resourceGenerator/preparedResources/commonMain/composeResources" ]; then
+  mkdir -p "$OUT/compose-resources/composeResources/$RES_PKG"
+  cp -R rx-app/build/generated/compose/resourceGenerator/preparedResources/commonMain/composeResources/. "$OUT/compose-resources/composeResources/$RES_PKG/" || true
+fi
 SDK=$(xcrun --sdk iphoneos --show-sdk-path)
 xcrun --sdk iphoneos swiftc -parse-as-library -sdk "$SDK" -target arm64-apple-ios15.0 -O \
   -F "$(dirname "$FW")" -framework RexKit -Xlinker -rpath -Xlinker @executable_path/Frameworks \
